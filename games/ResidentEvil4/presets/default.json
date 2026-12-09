@@ -1,0 +1,253 @@
+{
+  "id": "default",
+  "name": "Default (Balanced Live)",
+  "gameId": "ResidentEvil4",
+  "description": "Preset seimbang untuk live TikTok Resident Evil 4 Remake (Gift, Coin Tiers, Follow/Share/Repost, Like, Donasi)",
+  "giftMappings": [
+    {
+      "id": "tier_1",
+      "label": "Rose -> 1-Coin: Plaga Spider",
+      "giftId": 5655,
+      "effectId": "spam_spider",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": true,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_2",
+      "label": "TikTok -> 1-Coin: Mini Hop (+3m)",
+      "giftId": 5269,
+      "effectId": "spam_mini_hop",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_3",
+      "label": "Heart Me -> Gacha Spin",
+      "giftId": 7934,
+      "effectId": "gacha",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_4",
+      "label": "Finger Heart -> Full Heal HP",
+      "giftId": 5487,
+      "effectId": "heal_player",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_5",
+      "label": "Rosa -> Spawn Dr. Salvador (Chainsaw)",
+      "giftId": 8913,
+      "effectId": "spawn_chainsaw",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_6",
+      "label": "Perfume -> Rambo Mode (10s)",
+      "giftId": 5658,
+      "effectId": "rambo_mode",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_7",
+      "label": "Doughnut -> Golden Spiders (10s)",
+      "giftId": 5879,
+      "effectId": "golden_spiders",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_8",
+      "label": "Confetti -> TRIO CHAINSAW!",
+      "giftId": 5585,
+      "effectId": "squad_chainsaw",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_9",
+      "label": "Hand Heart -> BOSS: El Gigante",
+      "giftId": 5660,
+      "effectId": "spawn_el_gigante",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "coin_1",
+      "minCoins": 1,
+      "maxCoins": 9,
+      "effectId": "spam_ganado",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_2",
+      "minCoins": 10,
+      "maxCoins": 49,
+      "effectId": "squad_ganado",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_3",
+      "minCoins": 50,
+      "maxCoins": 199,
+      "effectId": "spawn_regenerador",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_4",
+      "minCoins": 200,
+      "maxCoins": 999999,
+      "effectId": "suicide",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "follow",
+      "effectId": "give_ammo_handgun",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "eventType": "repost",
+      "effectId": "reward_gold_ganado",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "give_ammo_handgun",
+      "enabled": true
+    },
+    "member": {
+      "effectId": "god_mode",
+      "enabled": false
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 300,
+          "effectId": "spam_pesetas",
+          "enabled": true
+        },
+        {
+          "count": 500,
+          "effectId": "reward_medic_zealot",
+          "enabled": true
+        },
+        {
+          "count": 1000,
+          "effectId": "nuke_enemies",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [],
+  "donationTiers": [
+    {
+      "label": "Donasi Rp 5.000+",
+      "minAmount": 5000,
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 15.000+ (Rambo Mode)",
+      "minAmount": 15000,
+      "effectId": "rambo_mode",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 25.000+ (Rocket Launcher!)",
+      "minAmount": 25000,
+      "effectId": "give_weapon_rpg",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 50.000+ (BOSS Saddler)",
+      "minAmount": 50000,
+      "effectId": "spawn_saddler",
+      "enabled": true
+    }
+  ]
+}

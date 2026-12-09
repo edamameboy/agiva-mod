@@ -80,7 +80,11 @@ function handleServerMsg(msg) {
       appState = { ...appState, ...msg };
       if (msg.masterSwitches) renderMasterSwitches(msg.masterSwitches);
       if (msg.ttsSoundConfig) { ttsSoundConfig = msg.ttsSoundConfig; renderTtsTab(); }
-      if (msg.widgetState) { widgetState = msg.widgetState; renderWidgetsTab(!widgetsFormHydrated); }
+      if (msg.widgetState) {
+        widgetState = msg.widgetState;
+        renderWidgetsTab(!widgetsFormHydrated);
+        if (typeof renderOverlaysCategoryTabs === 'function') renderOverlaysCategoryTabs(false);
+      }
       if (msg.compatPorts) { compatPortsStatus = msg.compatPorts; renderCompatPorts(); }
       if (msg.actionsData) { actionsData = msg.actionsData; renderActionsAndMatrix(); }
       if (msg.ttsVoices) { ttsVoices = msg.ttsVoices; renderTtsTab(); }
@@ -147,6 +151,7 @@ function handleServerMsg(msg) {
     case 'widgets_update':
       widgetState = msg.state || msg.payload?.fullState || widgetState;
       renderWidgetsTab(false);
+      if (typeof renderOverlaysCategoryTabs === 'function') renderOverlaysCategoryTabs(false);
       break;
     case 'timer_tick':
       if (widgetState && widgetState.timer) {
@@ -302,7 +307,12 @@ document.querySelectorAll('.nav-item').forEach(item => {
       effects: 'Effects Library',
       gifts: 'TikTok Gifts Data',
       events: 'Live Events Log',
-      settings: 'Settings & Drivers'
+      settings: 'Settings & Drivers',
+      'ov-like-leaderboard': 'Overlays — Like Leaderboard',
+      'ov-chat': 'Overlays — Live Chat',
+      'ov-top-gifter': 'Overlays — Top Gifter & Streak',
+      'ov-goals': 'Overlays — Stream Goals',
+      'ov-gift-gallery': 'Overlays — Gallery Gift'
     }[tab] || tab;
 
     if (tab === 'configurator') { renderConfigurator(); renderActionsAndMatrix(); }
@@ -314,6 +324,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
     if (tab === 'events') renderEventsTable();
     if (tab === 'settings') renderSettings();
     if (tab === 'gifts') renderGiftsTab();
+    if (tab.startsWith('ov-')) renderOverlaysCategoryTabs(true);
   });
 });
 
@@ -1177,7 +1188,10 @@ function renderGiftPickerGrid() {
   `).join('');
 }
 
+let giftPickerContext = null;
+
 window.openGiftPicker = function(btnEl) {
+  giftPickerContext = null;
   activeGiftPickerRow = btnEl?.closest('tr') || null;
   const searchEl = document.getElementById('gift-picker-search');
   if (searchEl) searchEl.value = '';
@@ -1186,15 +1200,138 @@ window.openGiftPicker = function(btnEl) {
   setTimeout(() => searchEl?.focus(), 40);
 };
 
+window.openGiftPickerForGallery = function(editItemId = null) {
+  activeGiftPickerRow = null;
+  giftPickerContext = { mode: 'gallery', editItemId };
+  const searchEl = document.getElementById('gift-picker-search');
+  if (searchEl) searchEl.value = '';
+  renderGiftPickerGrid();
+  openModal('modal-gift-picker');
+  setTimeout(() => searchEl?.focus(), 40);
+};
+
+let pendingGalleryItemDraft = null;
+
+function setGalleryModalSelectedGift(gift) {
+  const imgBox = document.getElementById('gg-modal-gift-img');
+  const nameEl = document.getElementById('gg-modal-gift-name');
+  const coinsEl = document.getElementById('gg-modal-gift-coins');
+  if (!gift) {
+    if (imgBox) imgBox.innerHTML = '🎁';
+    if (nameEl) nameEl.textContent = 'Pilih Gift';
+    if (coinsEl) coinsEl.textContent = '';
+    return;
+  }
+  if (imgBox) {
+    imgBox.innerHTML = gift.image
+      ? `<img src="${esc(gift.image)}" alt="" style="width:32px;height:32px;object-fit:contain;">`
+      : '🎁';
+  }
+  if (nameEl) nameEl.textContent = gift.name || `Gift #${gift.id}`;
+  if (coinsEl) coinsEl.textContent = `${Number(gift.coins || 0)} Koin · ID ${gift.id}`;
+}
+
+function populateGalleryModalInteractionSelects(selectedEffectId = '', selectedActionId = '') {
+  const effEl = document.getElementById('gg-modal-effect-select');
+  if (effEl) {
+    const effOpts = getEffectOptions();
+    effEl.innerHTML = `
+      <option value="">-- Tanpa Efek Game --</option>
+      <option value="__random__" ${selectedEffectId === '__random__' ? 'selected' : ''}>🎲 ACAK / GACHA (Semua Efek Game)</option>
+      ${effOpts.map(o => `<option value="${esc(o.id)}" ${o.id === selectedEffectId ? 'selected' : ''}>⚡ ${esc(o.label)} (${esc(o.id)})</option>`).join('')}
+    `;
+    effEl.value = selectedEffectId || '';
+  }
+
+  const actEl = document.getElementById('gg-modal-action-select');
+  if (actEl) {
+    const acts = actionsData?.actions || [];
+    actEl.innerHTML = `
+      <option value="">-- Tanpa Multi-Step Action --</option>
+      ${acts.map(a => `<option value="${esc(a.id)}" ${a.id === selectedActionId ? 'selected' : ''}>🎬 ${esc(a.name)}</option>`).join('')}
+    `;
+    actEl.value = selectedActionId || '';
+  }
+}
+
+window.openGalleryItemModal = async function(editItemId = null) {
+  if (!config) {
+    try { config = await api('GET', '/api/config'); } catch {}
+  }
+  const existing = editItemId
+    ? (widgetState?.giftGallery?.items || []).find(it => it.id === editItemId)
+    : null;
+
+  const catalog = getGiftCatalogForPicker();
+  const matchedGift = existing
+    ? (catalog.find(g => String(g.id) === String(existing.giftId)) || {
+        id: existing.giftId,
+        name: existing.giftName || `Gift #${existing.giftId}`,
+        coins: existing.giftCoins || 0,
+        image: existing.giftImage || ''
+      })
+    : null;
+
+  pendingGalleryItemDraft = {
+    editItemId: existing ? existing.id : null,
+    giftId: matchedGift ? matchedGift.id : ''
+  };
+
+  const modalTitle = document.getElementById('modal-gg-item-title');
+  if (modalTitle) modalTitle.textContent = existing ? '✏️ Edit Gift' : '🎁 Tambah Gift';
+
+  const titleIn = document.getElementById('gg-modal-title-input');
+  if (titleIn) titleIn.value = existing ? (existing.title || '') : '';
+  const targetIn = document.getElementById('gg-modal-target-input');
+  if (targetIn) targetIn.value = String(existing ? (existing.target || 50) : 50);
+  const onCompleteEl = document.getElementById('gg-modal-on-complete');
+  if (onCompleteEl) onCompleteEl.value = existing?.onComplete || 'keep';
+  const trigEl = document.getElementById('gg-modal-trigger-mode');
+  if (trigEl) trigEl.value = existing?.triggerMode || 'on_complete';
+
+  setGalleryModalSelectedGift(matchedGift);
+  populateGalleryModalInteractionSelects(existing?.effectId || '', existing?.actionId || '');
+
+  openModal('modal-gg-item');
+  setTimeout(() => titleIn?.focus(), 40);
+};
+
+document.getElementById('btn-gg-modal-pick-gift')?.addEventListener('click', () => {
+  activeGiftPickerRow = null;
+  giftPickerContext = { mode: 'gallery_modal' };
+  const searchEl = document.getElementById('gift-picker-search');
+  if (searchEl) searchEl.value = '';
+  renderGiftPickerGrid();
+  openModal('modal-gift-picker');
+  setTimeout(() => searchEl?.focus(), 40);
+});
+
 document.getElementById('gift-picker-search')?.addEventListener('input', renderGiftPickerGrid);
 document.getElementById('gift-picker-sort')?.addEventListener('change', renderGiftPickerGrid);
 document.getElementById('gift-picker-grid')?.addEventListener('click', (e) => {
   const itemBtn = e.target.closest('.gift-picker-item');
-  if (!itemBtn || !activeGiftPickerRow) return;
+  if (!itemBtn) return;
   const id = itemBtn.dataset.giftId;
   const gift = getGiftCatalogForPicker().find(g => String(g.id) === String(id));
   if (!gift) return;
 
+  if (giftPickerContext?.mode === 'gallery_modal' || giftPickerContext?.mode === 'gallery') {
+    giftPickerContext = null;
+    closeModal('modal-gift-picker');
+    if (!pendingGalleryItemDraft) {
+      pendingGalleryItemDraft = { editItemId: null, giftId: gift.id };
+    } else {
+      pendingGalleryItemDraft.giftId = gift.id;
+    }
+    setGalleryModalSelectedGift(gift);
+    const titleIn = document.getElementById('gg-modal-title-input');
+    if (titleIn && !titleIn.value.trim()) {
+      titleIn.value = gift.name || '';
+    }
+    return;
+  }
+
+  if (!activeGiftPickerRow) return;
   const hidden = activeGiftPickerRow.querySelector('input[data-field="giftId"]');
   const pickerBtn = activeGiftPickerRow.querySelector('.gift-picker-btn');
   if (hidden) hidden.value = gift.id;
@@ -1209,6 +1346,36 @@ document.getElementById('gift-picker-grid')?.addEventListener('click', (e) => {
     `;
   }
   closeModal('modal-gift-picker');
+});
+
+document.getElementById('btn-gg-modal-save')?.addEventListener('click', async () => {
+  if (!pendingGalleryItemDraft || !pendingGalleryItemDraft.giftId) {
+    toast('Silakan pilih Gift terlebih dahulu!', 'error');
+    document.getElementById('btn-gg-modal-pick-gift')?.click();
+    return;
+  }
+  const title = document.getElementById('gg-modal-title-input')?.value.trim() || document.getElementById('gg-modal-gift-name')?.textContent || 'Gift';
+  const target = Math.max(1, Number(document.getElementById('gg-modal-target-input')?.value) || 50);
+  const onComplete = document.getElementById('gg-modal-on-complete')?.value || 'keep';
+  const effectId = document.getElementById('gg-modal-effect-select')?.value || '';
+  const actionId = document.getElementById('gg-modal-action-select')?.value || '';
+  const triggerMode = document.getElementById('gg-modal-trigger-mode')?.value || 'on_complete';
+
+  const { editItemId, giftId } = pendingGalleryItemDraft;
+  pendingGalleryItemDraft = null;
+  closeModal('modal-gg-item');
+
+  const payload = editItemId
+    ? { action: 'update', id: editItemId, giftId, title, target, onComplete, effectId, actionId, triggerMode }
+    : { action: 'add', giftId, title, target, onComplete, effectId, actionId, triggerMode };
+
+  const res = await api('POST', '/api/widgets/gift-gallery', payload);
+  if (res.giftGallery) {
+    if (!widgetState) widgetState = {};
+    widgetState.giftGallery = res.giftGallery;
+  }
+  renderOverlaysCategoryTabs(false);
+  toast(`Gift "${title}" berhasil disimpan ke Gallery Gift!`, 'success');
 });
 
 // 1. Specific Gift Table (9 columns matching index.html thead)
@@ -2996,7 +3163,7 @@ function renderUpdateModal(update, state = 'idle') {
   const btnCheck = document.getElementById('btn-modal-check-update');
   const btnApply = document.getElementById('btn-modal-apply-update');
 
-  const curVer = update?.currentVersion || appState?.appVersion || '1.7.5';
+  const curVer = update?.currentVersion || appState?.appVersion || '1.7.7';
   if (curVerEl) curVerEl.textContent = `v${curVer}`;
   if (modeEl) modeEl.textContent = formatUpdateModeLabel(update);
 
@@ -3075,7 +3242,7 @@ async function startAutoUpdateDownload(update) {
     return;
   }
 
-  const curVer = update?.currentVersion || appState?.appVersion || '1.7.5';
+  const curVer = update?.currentVersion || appState?.appVersion || '1.7.7';
   const nextVer = update?.latestVersion || 'terbaru';
   const confirmMsg = `Unduh dan pasang Agiva Mod v${nextVer} (dari v${curVer}) secara otomatis sekarang?\n\nDi mode Portable, file .exe akan otomatis ditimpa dan aplikasi langsung me-restart tanpa perlu install ulang.`;
   if (!confirm(confirmMsg)) return;
@@ -3150,7 +3317,7 @@ async function checkAppUpdates(force = false) {
     } else {
       if (iconEl) iconEl.textContent = '✅';
       if (titleEl) titleEl.textContent = 'Aplikasi Up-to-Date';
-      if (descEl) descEl.textContent = res.releaseNotes || `Anda menggunakan versi terbaru (v${res.currentVersion || '1.7.5'}).`;
+      if (descEl) descEl.textContent = res.releaseNotes || `Anda menggunakan versi terbaru (v${res.currentVersion || '1.7.7'}).`;
       const banner = document.getElementById('update-banner');
       if (banner) banner.style.display = 'none';
       setTopbarUpdateBadge(res, 'idle');
@@ -3270,7 +3437,7 @@ async function init() {
   const appMode = document.getElementById('info-app-mode');
   const storagePath = document.getElementById('info-storage-path');
   const presetsFolderInput = document.getElementById('info-presets-folder');
-  const curVerStr = `v${status.appVersion || '1.7.5'}`;
+  const curVerStr = `v${status.appVersion || '1.7.7'}`;
 
   if (verBadge) verBadge.textContent = curVerStr;
   if (curVer) curVer.textContent = curVerStr;
@@ -3347,6 +3514,7 @@ async function init() {
   refreshTtsLogs();
 
   giftsData = await api('GET', '/api/gifts');
+  if (typeof renderOverlaysCategoryTabs === 'function') renderOverlaysCategoryTabs(true);
 
   events = await api('GET', '/api/events');
   events.slice().reverse().forEach(ev => addFeedItem(ev));
@@ -5029,6 +5197,11 @@ function buildCommandPaletteItems(query = '') {
     { id: 'configurator', title: '⚙️ Buka Tab: Actions & Triggers Configurator' },
     { id: 'tts', title: '🔊 Buka Tab: TTS Bahasa Indonesia & Soundboard' },
     { id: 'widgets', title: '🎡 Buka Tab: Stream Widgets & Multi-Screen Overlay' },
+    { id: 'ov-like-leaderboard', title: '❤️ Buka Overlay: Like Leaderboard' },
+    { id: 'ov-chat', title: '💬 Buka Overlay: Live Chat Box' },
+    { id: 'ov-top-gifter', title: '🎁 Buka Overlay: Top Gifter & Top Streak' },
+    { id: 'ov-goals', title: '🎯 Buka Overlay: Stream Goals' },
+    { id: 'ov-gift-gallery', title: '🏛️ Buka Overlay: Gallery Gift (IndoFinity Style)' },
     { id: 'loyalty', title: '💎 Buka Tab: Loyalty Points, Chatbot & Interval Timers' },
     { id: 'effects', title: '✨ Buka Tab: Effects Library' },
     { id: 'integrations', title: '🔌 Buka Tab: OBS, Ports, Spotify, Streamer.bot & Mobile QR' },
@@ -5190,6 +5363,1166 @@ document.addEventListener('keydown', (e) => {
       openCommandPalette();
     }
   }
+});
+
+// ─── Overlays Category (IndoFinity-Style Pages & Gallery Gift Studio) ─
+document.addEventListener('click', (e) => {
+  const copyBtn = e.target.closest('[data-copy-input]');
+  if (copyBtn) {
+    const inp = document.getElementById(copyBtn.dataset.copyInput);
+    if (inp && inp.value) {
+      navigator.clipboard?.writeText(inp.value);
+      toast(`Disalin: ${inp.value}`, 'success');
+    }
+    return;
+  }
+  const tabBtn = e.target.closest('[data-open-tab]');
+  if (tabBtn) {
+    document.querySelector(`.nav-item[data-tab="${tabBtn.dataset.openTab}"]`)?.click();
+  }
+});
+
+function readGalleryStyleFromInputs() {
+  return {
+    fontFamily: document.getElementById('gg-font-family')?.value || 'Luckiest Guy',
+    fontSize: Number(document.getElementById('gg-font-size')?.value ?? 28),
+    giftSize: Math.max(24, Math.min(160, Number(document.getElementById('gg-gift-size')?.value) || 72)),
+    lineGap: Math.max(0, Number(document.getElementById('gg-line-gap')?.value ?? 12)),
+    colGap: Math.max(0, Number(document.getElementById('gg-col-gap')?.value ?? 12)),
+    letterSpacing: Number(document.getElementById('gg-letter-spacing')?.value ?? 1),
+    titleOffsetY: Number(document.getElementById('gg-title-offset')?.value ?? 100),
+    counterOffsetY: Number(document.getElementById('gg-counter-offset')?.value ?? 130),
+    titleColor: document.getElementById('gg-title-color')?.value || '#ffffff',
+    counterColor: document.getElementById('gg-counter-color')?.value || '#facc15',
+    showGiftImage: document.getElementById('gg-show-gift')?.checked !== false,
+    showCounter: document.getElementById('gg-show-counter')?.checked !== false,
+    layoutMode: document.getElementById('gg-layout-mode')?.value || 'grid',
+    columns: Math.max(1, Math.min(10, Number(document.getElementById('gg-columns')?.value) || 2)),
+    rows: Math.max(0, Math.min(10, Number(document.getElementById('gg-rows')?.value) || 0)),
+    giftOpacity: Number(document.getElementById('gg-gift-opacity')?.value ?? 90)
+  };
+}
+
+function syncGalleryLayoutInputsState() {
+  const mode = document.getElementById('gg-layout-mode')?.value || 'grid';
+  const isGrid = mode === 'grid';
+  ['gg-columns', 'gg-rows'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.disabled = !isGrid;
+      el.style.opacity = isGrid ? '1' : '0.45';
+    }
+  });
+}
+
+function renderGiftGalleryPreview(styleOverride = null) {
+  const preview = document.getElementById('gg-live-preview');
+  if (!preview) return;
+  const gg = widgetState?.giftGallery || {};
+  const st = styleOverride || gg.style || {};
+  const fontName = st.fontFamily || 'Luckiest Guy';
+  const fontSize = Math.max(10, Number(st.fontSize) || 28);
+  const giftSize = Math.max(24, Math.min(160, Number(st.giftSize) || 72));
+  const lineGap = Math.max(0, Number(st.lineGap ?? 12));
+  const colGap = Math.max(0, Number(st.colGap ?? st.lineGap ?? 12));
+  const letterSpacing = Number(st.letterSpacing ?? 1);
+  const titleOffsetY = Number(st.titleOffsetY ?? 100);
+  const counterOffsetY = Number(st.counterOffsetY ?? 130);
+  const titleColor = st.titleColor || '#ffffff';
+  const counterColor = st.counterColor || '#facc15';
+  const showGift = st.showGiftImage !== false;
+  const showCounter = st.showCounter !== false;
+  const layoutMode = ['grid', 'horizontal', 'vertical'].includes(st.layoutMode) ? st.layoutMode : 'grid';
+  const columns = Math.max(1, Math.min(10, Number(st.columns ?? 2) || 2));
+  const rows = Math.max(0, Math.min(10, Number(st.rows ?? 0) || 0));
+  const giftOpacity = Math.max(0.1, Math.min(1, (Number(st.giftOpacity ?? 90)) / 100));
+
+  const href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, '+')}:wght@400;700;800;900&display=swap`;
+  let fLink = document.getElementById('agiva-dash-gg-font');
+  if (!fLink) {
+    fLink = document.createElement('link');
+    fLink.id = 'agiva-dash-gg-font';
+    fLink.rel = 'stylesheet';
+    document.head.appendChild(fLink);
+  }
+  if (fLink.href !== href) fLink.href = href;
+
+  const catalog = getGiftCatalogForPicker();
+  const giftMap = new Map(catalog.map(g => [String(g.id), g]));
+  const visibleItems = (Array.isArray(gg.items) ? gg.items : []).filter(it => !it.hidden);
+
+  const titleMarginTop = Math.round(titleOffsetY - 108);
+  const counterMarginTop = Math.round(counterOffsetY - titleOffsetY - fontSize * 0.95);
+
+  if (visibleItems.length === 0) {
+    preview.innerHTML = '<div class="form-hint">Belum ada gift aktif untuk ditampilkan di Preview. Klik "+ Tambah Gift" atau reset goal tersembunyi.</div>';
+    return;
+  }
+
+  const maxPreviewItems = (layoutMode === 'grid' && rows > 0) ? columns * rows : visibleItems.length;
+  const shownItems = visibleItems.slice(0, maxPreviewItems);
+  const layoutClass = layoutMode === 'horizontal'
+    ? 'layout-horizontal'
+    : (layoutMode === 'vertical' ? 'layout-vertical' : '');
+  const gridTemplateStyle = layoutMode === 'grid'
+    ? `grid-template-columns: repeat(${columns}, auto);`
+    : '';
+
+  preview.innerHTML = `
+    <div class="gg-preview-grid ${layoutClass}" style="${gridTemplateStyle} row-gap:${lineGap}px; column-gap:${colGap}px; font-family:'${esc(fontName)}', 'Inter', sans-serif;">
+      ${shownItems.map(it => {
+        const g = giftMap.get(String(it.giftId)) || {};
+        const imgUrl = g.image || it.giftImage || '';
+        const giftLabel = g.name || it.giftName || 'GIFT';
+        return `
+          <div class="gg-preview-item">
+            ${showGift ? (imgUrl
+              ? `<img src="${esc(imgUrl)}" alt="${esc(giftLabel)}" style="width:${giftSize}px; height:${giftSize}px; opacity:${giftOpacity};">`
+              : `<div style="width:${giftSize}px; height:${giftSize}px; display:flex; align-items:center; justify-content:center; font-size:${Math.round(giftSize * 0.65)}px; opacity:${giftOpacity};">🎁</div>`) : ''}
+            <div class="ov-outline-txt" style="color:${esc(titleColor)}; font-size:${fontSize}px; letter-spacing:${letterSpacing}px; margin-top:${showGift ? titleMarginTop : 0}px;">${esc(it.title || giftLabel)}</div>
+            ${showCounter ? `<div class="ov-outline-txt" style="color:${esc(counterColor)}; font-size:${Math.max(12, Math.round(fontSize * 0.86))}px; letter-spacing:${letterSpacing}px; margin-top:${counterMarginTop}px;">${Number(it.current) || 0}/${Math.max(1, Number(it.target) || 50)}</div>` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+    ${visibleItems.length > shownItems.length ? `<div class="form-hint" style="margin-top:8px; color:#94a3b8;">Menampilkan ${shownItems.length} dari ${visibleItems.length} item (${columns} kolom × ${rows} baris · sisanya bergantian otomatis di Overlay)</div>` : ''}
+  `;
+}
+
+function renderGiftGalleryItems() {
+  const list = document.getElementById('gg-items-list');
+  if (!list) return;
+  const gg = widgetState?.giftGallery || {};
+  const items = Array.isArray(gg.items) ? gg.items : [];
+  const catalog = getGiftCatalogForPicker();
+  const giftMap = new Map(catalog.map(g => [String(g.id), g]));
+  const effOpts = getEffectOptions();
+  const effLabelMap = new Map(effOpts.map(e => [e.id, e.label]));
+  const actList = actionsData?.actions || [];
+  const actLabelMap = new Map(actList.map(a => [a.id, a.name]));
+  const onCompleteLabels = {
+    keep: 'Keep Goal Unchanged',
+    reset: 'Reset Goal',
+    double: 'Double Goal',
+    add_target: 'Increase Goal',
+    hide: 'Hide Goal'
+  };
+
+  const infoEl = document.getElementById('gg-preset-info');
+  if (infoEl) {
+    const presetName = config?.activePresetId || appState?.activePresetId || 'default';
+    infoEl.textContent = `ℹ️ Menampilkan ${items.length} gift di Gallery Gift (Preset aktif: ${presetName}). Setiap gift masuk dari live otomatis menambah counter.`;
+  }
+
+  if (items.length === 0) {
+    list.innerHTML = '<div class="form-hint">Belum ada gift di Gallery. Klik "+ Tambah Gift" atau "Impor dari Preset Aktif".</div>';
+    return;
+  }
+
+  list.innerHTML = items.map(it => {
+    const g = giftMap.get(String(it.giftId)) || {};
+    const imgUrl = g.image || it.giftImage || '';
+    const coinsVal = Number(g.coins ?? it.giftCoins ?? 0);
+    const giftName = g.name || it.giftName || `ID ${it.giftId}`;
+
+    const interactions = [];
+    if (it.effectId && it.effectId !== '__none__') {
+      interactions.push(it.effectId === '__random__' ? '🎲 Random Efek' : `⚡ ${effLabelMap.get(it.effectId) || it.effectId}`);
+    }
+    if (it.actionId) {
+      interactions.push(`🎬 ${actLabelMap.get(it.actionId) || it.actionId}`);
+    }
+    const trigModeTxt = interactions.length > 0
+      ? `${interactions.join(' + ')} (${it.triggerMode === 'every_gift' ? 'Tiap Gift' : 'Saat Goal Tercapai'})`
+      : 'Belum ada interaksi terhubung';
+
+    return `
+      <div class="gg-gallery-row" data-gg-id="${esc(it.id)}">
+        <div class="gg-gallery-left">
+          <button type="button" class="btn-sm" title="Edit Gift, Target & Interaksi" onclick="openGalleryItemModal('${esc(it.id)}')">✏️</button>
+          <div class="gg-gift-thumb">
+            ${imgUrl ? `<img src="${esc(imgUrl)}" alt="">` : '<span style="font-size:28px;">🎁</span>'}
+            <span>${coinsVal} Koin</span>
+          </div>
+          <div>
+            <div style="font-weight:800; font-size:14px;">${esc(it.title || giftName)} ${it.hidden ? '<span class="badge-pill" style="background:#ef4444;color:#fff;margin-left:6px;">🙈 Tersembunyi (Target Tercapai)</span>' : ''}</div>
+            <div class="form-hint" style="margin:0;">Target: ${Number(it.target || 50)}x · ${esc(giftName)} · ${esc(onCompleteLabels[it.onComplete] || 'Keep Goal Unchanged')}</div>
+            <div class="form-hint" style="margin:2px 0 0; color:${interactions.length > 0 ? 'var(--accent-blue)' : 'var(--text-muted)'}; font-weight:700;">🔗 ${esc(trigModeTxt)}</div>
+          </div>
+        </div>
+        <div class="gg-counter-ctrl">
+          <button type="button" class="btn-sm" onclick="ggItemAction('${esc(it.id)}', 'dec')">−</button>
+          <input type="number" class="form-input" value="${Number(it.current) || 0}" min="0" onchange="ggItemSet('${esc(it.id)}', this.value)">
+          <button type="button" class="btn-sm" onclick="ggItemAction('${esc(it.id)}', 'inc')">+</button>
+          <button type="button" class="btn-sm danger" title="Reset Nilai ke 0" onclick="ggItemAction('${esc(it.id)}', 'reset')">🔄</button>
+          <button type="button" class="btn-sm danger" title="Hapus dari Gallery" onclick="ggItemAction('${esc(it.id)}', 'delete')">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.ggItemAction = async (id, action) => {
+  const res = await api('POST', '/api/widgets/gift-gallery', { action, id });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(false);
+};
+
+window.ggItemSet = async (id, val) => {
+  const res = await api('POST', '/api/widgets/gift-gallery', { action: 'set', id, current: Math.max(0, Number(val) || 0) });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(false);
+};
+
+function readLikeStyleFromInputs() {
+  return {
+    fontFamily: document.getElementById('lk-font-family')?.value || 'Roboto',
+    fontSize: Number(document.getElementById('lk-font-size')?.value ?? 16),
+    lineGap: Number(document.getElementById('lk-line-gap')?.value ?? 15),
+    letterSpacing: Number(document.getElementById('lk-letter-spacing')?.value ?? 1),
+    usernameColor: document.getElementById('lk-username-color')?.value || '#38bdf8',
+    pointColor: document.getElementById('lk-point-color')?.value || '#e2e8f0',
+    rankColor: document.getElementById('lk-rank-color')?.value || '#e2e8f0',
+    alignRight: Boolean(document.getElementById('lk-align-right')?.checked),
+    showRank: document.getElementById('lk-show-rank')?.checked !== false,
+    showCrown: document.getElementById('lk-show-crown')?.checked !== false,
+    showTrophy: document.getElementById('lk-show-trophy')?.checked !== false,
+    showHeart: document.getElementById('lk-show-heart')?.checked !== false,
+    animateHeart: document.getElementById('lk-animate-heart')?.checked !== false
+  };
+}
+
+const LK_CROWN_SVG = `<svg class="lk-crown-svg" viewBox="0 0 36 26" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 20L1.5 6.5L10.5 13L18 3L25.5 13L34.5 6.5L33 20H3Z" fill="#facc15" stroke="#111827" stroke-width="2" stroke-linejoin="round"/><rect x="3" y="20" width="30" height="3.5" rx="1.5" fill="#eab308" stroke="#111827" stroke-width="1.5"/><text x="18" y="17.2" text-anchor="middle" fill="#ffffff" stroke="#111827" stroke-width="0.6" font-size="10.5" font-weight="900" font-family="Arial,sans-serif">1</text></svg>`;
+const LK_AVATAR_FALLBACK_SVG = `<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e5e7eb;"><circle cx="20" cy="14.5" r="6.8" fill="#b8bec7"/><path d="M6.5 37c0-7.2 6-11.5 13.5-11.5S33.5 29.8 33.5 37" fill="#b8bec7"/></svg>`;
+const LK_HEART_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="#ef4444" style="display:block;"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+
+const LK_PREVIEW_SAMPLES = [
+  { user: 'Example User 1', likes: 123, previewHtml: '<div style="width:100%;height:100%;background:radial-gradient(circle at 30% 30%, #34d399, #0f766e 68%, #064e3b);"></div>' },
+  { user: 'Example User 2', likes: 123, avatar: '' },
+  { user: 'Example User 3', likes: 123, avatar: '' },
+  { user: 'Example User 4', likes: 123, previewHtml: '<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;"><defs><linearGradient id="lkSun4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="55%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#78350f"/></linearGradient></defs><rect width="40" height="40" fill="url(#lkSun4)"/><circle cx="19" cy="17" r="6" fill="#1c1917"/><path d="M9 39c2-9 7-13 11-13s9 4 11 13" fill="#1c1917"/></svg>' },
+  { user: 'Example User 5', likes: 123, previewHtml: '<div style="width:100%;height:100%;background:#2f6f24;color:#ffffff;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;">N</div>' },
+  { user: 'Example User 6', likes: 123, previewHtml: '<div style="width:100%;height:100%;background:#ffffff;"></div>' },
+  { user: 'Example User 7', likes: 123, avatar: '' },
+  { user: 'Example User 8', likes: 123, previewHtml: '<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#f8fafc;"><circle cx="20" cy="21" r="11" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/><polygon points="11,14 14,7 18,12" fill="#f1f5f9"/><polygon points="29,14 26,7 22,12" fill="#f1f5f9"/><circle cx="16" cy="20" r="1.6" fill="#1e293b"/><circle cx="24" cy="20" r="1.6" fill="#1e293b"/><polygon points="18.5,23 21.5,23 20,24.8" fill="#fb7185"/></svg>' },
+  { user: 'Example User 9', likes: 123, previewHtml: '<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e2e8f0;"><rect y="22" width="40" height="18" fill="#cbd5e1"/><circle cx="20" cy="15" r="5.5" fill="#fed7aa"/><path d="M14.5 13c0-3.5 2.5-5.5 5.5-5.5s5.5 2 5.5 5.5H14.5z" fill="#dc2626"/><path d="M11 39c1-7 4-11 9-11s8 4 9 11" fill="#1e293b"/></svg>' },
+  { user: 'Example User 10', likes: 123, avatar: '' }
+];
+
+function buildLkWreathSvg(rank, rankColor) {
+  const stroke = rank === 1 ? '#eab308' : (rank === 2 ? '#cbd5e1' : (rank === 3 ? '#d97706' : rankColor));
+  const textCol = rank === 1 ? '#facc15' : (rank === 2 ? '#e2e8f0' : (rank === 3 ? '#f59e0b' : rankColor));
+  return `<span class="lk-wreath r${rank}" style="color:${esc(textCol)};">
+    <svg viewBox="0 0 36 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M11 26.5C5.5 22.5 4 14.5 7 6.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M9.5 23.5L5.2 22.2M7.8 19.2L3.8 17.5M7.4 14.5L4 12.2M8.8 10L6 7.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M25 26.5C30.5 22.5 32 14.5 29 6.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M26.5 23.5L30.8 22.2M28.2 19.2L32.2 17.5M28.6 14.5L32 12.2M27.2 10L30 7.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span>${rank}</span>
+  </span>`;
+}
+
+function renderLikeLeaderboardPreview(styleOverride = null) {
+  const lkPrev = document.getElementById('ov-like-preview');
+  if (!lkPrev) return;
+  const lk = widgetState?.likeathon || {};
+  const st = styleOverride || lk.style || {};
+  const fontName = st.fontFamily || 'Roboto';
+  const fontSize = Math.max(10, Number(st.fontSize) || 16);
+  const lineGap = Math.max(0, Number(st.lineGap ?? 15));
+  const letterSpacing = Number(st.letterSpacing ?? 1);
+  const usernameColor = st.usernameColor || '#38bdf8';
+  const pointColor = st.pointColor || '#e2e8f0';
+  const rankColor = st.rankColor || '#e2e8f0';
+  const alignRight = Boolean(st.alignRight);
+  const showRank = st.showRank !== false;
+  const showCrown = st.showCrown !== false;
+  const showTrophy = st.showTrophy !== false;
+  const showHeart = st.showHeart !== false;
+  const animateHeart = st.animateHeart !== false;
+
+  const href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, '+')}:wght@400;600;700;800;900&display=swap`;
+  let lkFontEl = document.getElementById('agiva-dash-lk-font');
+  if (!lkFontEl) {
+    lkFontEl = document.createElement('link');
+    lkFontEl.id = 'agiva-dash-lk-font';
+    lkFontEl.rel = 'stylesheet';
+    document.head.appendChild(lkFontEl);
+  }
+  if (lkFontEl.href !== href) lkFontEl.href = href;
+
+  const liveRows = Array.isArray(widgetState?.likeathonLeaderboard) ? widgetState.likeathonLeaderboard : [];
+  const rows = liveRows.length === 0 ? LK_PREVIEW_SAMPLES : liveRows.slice(0, 10);
+
+  lkPrev.innerHTML = `
+    <div class="lk-board" style="gap:${lineGap}px; font-family:'${esc(fontName)}', 'Inter', sans-serif; padding-top:${showCrown ? '14px' : '0'};">
+      ${rows.map((r, idx) => {
+        const rank = idx + 1;
+        const ringCls = rank <= 3 ? `ring-${rank}` : '';
+        const rankHtml = showRank
+          ? `<div class="lk-rank-wrap" style="font-size:${Math.max(12, Math.round(fontSize * 0.9))}px; color:${esc(rankColor)};">${showTrophy && rank <= 3 ? buildLkWreathSvg(rank, rankColor) : `${rank}.`}</div>`
+          : '';
+        const avatarInnerHtml = r.avatar
+          ? `<img src="${esc(r.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;" onerror="this.remove()">`
+          : (r.previewHtml || LK_AVATAR_FALLBACK_SVG);
+        return `
+          <div class="lk-row ${alignRight ? 'align-right' : ''}">
+            ${rankHtml}
+            <div class="lk-avatar-wrap">
+              ${showCrown && rank === 1 ? LK_CROWN_SVG : ''}
+              <div class="lk-avatar ${ringCls}">
+                <div class="lk-avatar-inner">${avatarInnerHtml}</div>
+              </div>
+            </div>
+            <div class="lk-info">
+              <div class="lk-user" style="color:${esc(usernameColor)}; font-size:${fontSize}px; letter-spacing:${letterSpacing}px;">${esc(r.user)}</div>
+              <div class="lk-points" style="color:${esc(pointColor)}; font-size:${Math.max(11, Math.round(fontSize * 0.92))}px; letter-spacing:${letterSpacing}px;">
+                ${showHeart ? `<span class="lk-heart ${animateHeart ? 'pulse' : ''}">${LK_HEART_SVG}</span>` : ''}
+                <span>${Number(r.likes || 0).toLocaleString('id-ID')}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+const TG_COIN_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" style="display:block;"><circle cx="12" cy="12" r="10.5" fill="#f59e0b" stroke="#fbbf24" stroke-width="1.2"/><circle cx="12" cy="12" r="7.5" fill="#d97706" stroke="#fde68a" stroke-width="0.9"/><path d="M9 14.5V10.5L10.8 12L12 9.5L13.2 12L15 10.5V14.5H9Z" fill="#fef3c7"/></svg>`;
+
+function readTopGifterStyleFromInputs() {
+  return {
+    fontFamily: document.getElementById('tg-font-family')?.value || 'Roboto',
+    fontSize: Number(document.getElementById('tg-font-size')?.value ?? 16),
+    lineGap: Number(document.getElementById('tg-line-gap')?.value ?? 15),
+    letterSpacing: Number(document.getElementById('tg-letter-spacing')?.value ?? 1),
+    usernameColor: document.getElementById('tg-username-color')?.value || '#38bdf8',
+    pointColor: document.getElementById('tg-point-color')?.value || '#e2e8f0',
+    rankColor: document.getElementById('tg-rank-color')?.value || '#e2e8f0',
+    alignRight: Boolean(document.getElementById('tg-align-right')?.checked),
+    showRank: document.getElementById('tg-show-rank')?.checked !== false,
+    showCrown: document.getElementById('tg-show-crown')?.checked !== false,
+    showTrophy: document.getElementById('tg-show-trophy')?.checked !== false,
+    showCoin: document.getElementById('tg-show-coin')?.checked !== false,
+    animateCoin: document.getElementById('tg-animate-coin')?.checked !== false
+  };
+}
+
+function readGiftHistoryStyleFromInputs() {
+  return {
+    maxItems: Math.max(1, Math.min(20, Number(document.getElementById('gh-max-items')?.value ?? 5) || 5)),
+    fontSize: Math.max(10, Math.min(48, Number(document.getElementById('gh-font-size')?.value ?? 16) || 16)),
+    textColor: document.getElementById('gh-text-color')?.value || '#ffffff',
+    coinColor: document.getElementById('gh-coin-color')?.value || '#facc15',
+    bgOpacity: Math.max(0, Math.min(100, Number(document.getElementById('gh-bg-opacity')?.value ?? 60))),
+    showAvatar: document.getElementById('gh-show-avatar')?.checked !== false,
+    showGiftImage: document.getElementById('gh-show-gift-img')?.checked !== false,
+    showCoins: document.getElementById('gh-show-coins')?.checked !== false
+  };
+}
+
+function hexToRgba(hex, opacityPct = 100) {
+  const clean = String(hex || '#5f9ea0').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(full, 16);
+  const r = Number.isNaN(num) ? 95 : (num >> 16) & 255;
+  const g = Number.isNaN(num) ? 158 : (num >> 8) & 255;
+  const b = Number.isNaN(num) ? 160 : num & 255;
+  const alpha = Math.max(0, Math.min(100, Number(opacityPct) ?? 100)) / 100;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function readRunningGifterStyleFromInputs() {
+  return {
+    speedPxPerSec: Math.max(20, Math.min(400, Number(document.getElementById('rt-speed-px')?.value ?? 100) || 100)),
+    repeatGap: Math.max(0, Math.min(300, Number(document.getElementById('rt-repeat-gap')?.value ?? 80))),
+    direction: document.getElementById('rt-direction')?.value || 'left',
+    shortBehavior: document.getElementById('rt-short-behavior')?.value || 'scroll',
+    bgColor: document.getElementById('rt-bg-color')?.value || '#5f9ea0',
+    bgOpacity: Math.max(0, Math.min(100, Number(document.getElementById('rt-bg-opacity')?.value ?? 100))),
+    paddingY: Math.max(0, Math.min(60, Number(document.getElementById('rt-padding-y')?.value ?? 10))),
+    borderRadius: Math.max(0, Math.min(40, Number(document.getElementById('rt-border-radius')?.value ?? 0))),
+    fontFamily: document.getElementById('rt-font-family')?.value || 'Roboto',
+    textColor: document.getElementById('rt-text-color')?.value || '#ffffff',
+    fontSize: Math.max(10, Math.min(64, Number(document.getElementById('rt-font-size')?.value ?? 24) || 24)),
+    fontWeight: Math.max(400, Math.min(900, Number(document.getElementById('rt-font-weight')?.value ?? 700) || 700)),
+    letterSpacing: Math.max(-2, Math.min(20, Number(document.getElementById('rt-letter-spacing')?.value ?? 0))),
+    limit: Math.max(1, Math.min(20, Number(document.getElementById('rt-limit')?.value ?? 10) || 10)),
+    prefix: (document.getElementById('rt-prefix')?.value || '').slice(0, 40),
+    separator: (document.getElementById('rt-separator')?.value || '|').slice(0, 8) || '|',
+    coinLabel: (document.getElementById('rt-coin-label')?.value || 'Coin').slice(0, 16) || 'Coin',
+    avatarShape: document.getElementById('rt-avatar-shape')?.value || 'rounded',
+    showRank: document.getElementById('rt-show-rank')?.checked !== false,
+    showAvatar: document.getElementById('rt-show-avatar')?.checked !== false,
+    showCoins: document.getElementById('rt-show-coins')?.checked !== false
+  };
+}
+
+function renderTopGifterPreview(styleOverride = null) {
+  const tgPrev = document.getElementById('ov-tg-preview');
+  if (!tgPrev) return;
+  const tg = widgetState?.topGifter || {};
+  const st = styleOverride || tg.style || {};
+  const fontName = st.fontFamily || 'Roboto';
+  const fontSize = Math.max(10, Number(st.fontSize) || 16);
+  const lineGap = Math.max(0, Number(st.lineGap ?? 15));
+  const letterSpacing = Number(st.letterSpacing ?? 1);
+  const usernameColor = st.usernameColor || '#38bdf8';
+  const pointColor = st.pointColor || '#e2e8f0';
+  const rankColor = st.rankColor || '#e2e8f0';
+  const alignRight = Boolean(st.alignRight);
+  const showRank = st.showRank !== false;
+  const showCrown = st.showCrown !== false;
+  const showTrophy = st.showTrophy !== false;
+  const showCoin = st.showCoin !== false;
+  const animateCoin = st.animateCoin !== false;
+
+  const href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, '+')}:wght@400;600;700;800;900&display=swap`;
+  let tgFontEl = document.getElementById('agiva-dash-tg-font');
+  if (!tgFontEl) {
+    tgFontEl = document.createElement('link');
+    tgFontEl.id = 'agiva-dash-tg-font';
+    tgFontEl.rel = 'stylesheet';
+    document.head.appendChild(tgFontEl);
+  }
+  if (tgFontEl.href !== href) tgFontEl.href = href;
+
+  const rawLb = widgetState?.leaderboard;
+  const liveRows = Array.isArray(rawLb) ? rawLb : (Array.isArray(rawLb?.topGifters) ? rawLb.topGifters : []);
+  const rows = liveRows.length === 0
+    ? LK_PREVIEW_SAMPLES.map(s => ({ ...s, coins: 123 }))
+    : liveRows.slice(0, 10);
+
+  tgPrev.innerHTML = `
+    <div class="lk-board" style="gap:${lineGap}px; font-family:'${esc(fontName)}', 'Inter', sans-serif; padding-top:${showCrown ? '14px' : '0'};">
+      ${rows.map((r, idx) => {
+        const rank = idx + 1;
+        const ringCls = rank <= 3 ? `ring-${rank}` : '';
+        const rankHtml = showRank
+          ? `<div class="lk-rank-wrap" style="font-size:${Math.max(12, Math.round(fontSize * 0.9))}px; color:${esc(rankColor)};">${showTrophy && rank <= 3 ? buildLkWreathSvg(rank, rankColor) : `${rank}.`}</div>`
+          : '';
+        const avatarInnerHtml = r.avatar
+          ? `<img src="${esc(r.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;" onerror="this.remove()">`
+          : (r.previewHtml || LK_AVATAR_FALLBACK_SVG);
+        return `
+          <div class="lk-row ${alignRight ? 'align-right' : ''}">
+            ${rankHtml}
+            <div class="lk-avatar-wrap">
+              ${showCrown && rank === 1 ? LK_CROWN_SVG : ''}
+              <div class="lk-avatar ${ringCls}">
+                <div class="lk-avatar-inner">${avatarInnerHtml}</div>
+              </div>
+            </div>
+            <div class="lk-info">
+              <div class="lk-user" style="color:${esc(usernameColor)}; font-size:${fontSize}px; letter-spacing:${letterSpacing}px;">${esc(r.user)}</div>
+              <div class="lk-points" style="color:${esc(pointColor)}; font-size:${Math.max(11, Math.round(fontSize * 0.92))}px; letter-spacing:${letterSpacing}px;">
+                ${showCoin ? `<span class="tg-coin ${animateCoin ? 'anim' : ''}">${TG_COIN_SVG}</span>` : ''}
+                <span>${Number(r.coins || 0).toLocaleString('id-ID')}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderGiftHistoryPreview(styleOverride = null) {
+  const el = document.getElementById('ov-gifthistory-preview');
+  if (!el) return;
+  const st = styleOverride || widgetState?.topGifter?.giftHistoryStyle || {};
+  const maxItems = Math.max(1, Math.min(20, Number(st.maxItems) || 5));
+  const fontSize = Math.max(10, Number(st.fontSize) || 16);
+  const textColor = st.textColor || '#ffffff';
+  const coinColor = st.coinColor || '#facc15';
+  const bgOpacity = Math.max(0, Math.min(100, Number(st.bgOpacity ?? 60))) / 100;
+  const showAvatar = st.showAvatar !== false;
+  const showGiftImage = st.showGiftImage !== false;
+  const showCoins = st.showCoins !== false;
+
+  const roseMeta = typeof getGiftCatalogForPicker === 'function'
+    ? getGiftCatalogForPicker().find(g => String(g.id) === '5655' || String(g.name || '').toLowerCase() === 'rose')
+    : null;
+  const liveHist = Array.isArray(widgetState?.giftHistory) ? widgetState.giftHistory : [];
+  const rows = liveHist.length > 0
+    ? liveHist.slice(0, maxItems)
+    : [
+        { user: 'Test User', giftName: 'Rose', repeatCount: 3, coins: 3, giftImage: roseMeta?.image || '', avatar: '' },
+        { user: 'Test User', giftName: 'Rose', repeatCount: 3, coins: 3, giftImage: roseMeta?.image || '', avatar: '' }
+      ];
+
+  el.innerHTML = rows.map(item => {
+    const imgUrl = item.giftImage || (String(item.giftId) === '5655' ? roseMeta?.image : '') || '';
+    const giftMedia = imgUrl
+      ? `<img src="${esc(imgUrl)}" alt="" class="gh-gift-img" onerror="this.outerHTML='<span class=\\'gh-gift-img\\'>🌹</span>'">`
+      : `<span class="gh-gift-img">🌹</span>`;
+    const avatarHtml = showAvatar
+      ? `<div class="gh-avatar">${item.avatar ? `<img src="${esc(item.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : LK_AVATAR_FALLBACK_SVG}</div>`
+      : '';
+    return `
+      <div class="gh-item-row" style="background:rgba(128, 134, 144, ${bgOpacity}); font-size:${fontSize}px;">
+        <div class="gh-left">
+          ${avatarHtml}
+          <div class="gh-meta">
+            <div class="gh-user" style="color:${esc(textColor)};">${esc(item.user)}</div>
+            <div class="gh-gift-line" style="color:${esc(textColor)}; font-size:${Math.max(12, fontSize - 1)}px;">${esc(item.giftName || 'Gift')} &nbsp;${Number(item.repeatCount || 1)}x</div>
+          </div>
+        </div>
+        <div class="gh-right">
+          ${showCoins ? `<div class="gh-coins" style="color:${esc(coinColor)};">${Number(item.coins || 0).toLocaleString('id-ID')} Coin</div>` : ''}
+          ${showGiftImage ? giftMedia : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderRunningGifterPreview(styleOverride = null) {
+  const inlineEl = document.getElementById('ov-running-gifter-preview');
+  const modalEl = document.getElementById('rt-modal-preview');
+  const modalVisible = document.getElementById('modal-rt-customize')?.style.display !== 'none';
+  const targets = [];
+  if (inlineEl) targets.push({ el: inlineEl, isModal: false });
+  if (modalEl && modalVisible) targets.push({ el: modalEl, isModal: true });
+  if (targets.length === 0) return;
+
+  const st = styleOverride || widgetState?.topGifter?.runningGifterStyle || {};
+  const speedPxPerSec = Math.max(20, Math.min(400, Number(st.speedPxPerSec ?? 100) || 100));
+  const repeatGap = Math.max(0, Math.min(300, Number(st.repeatGap ?? 80)));
+  const direction = st.direction === 'right' ? 'right' : 'left';
+  const shortBehavior = ['scroll', 'static_center', 'static_left'].includes(st.shortBehavior) ? st.shortBehavior : 'scroll';
+  const bgColor = st.bgColor || '#5f9ea0';
+  const bgOpacity = Math.max(0, Math.min(100, Number(st.bgOpacity ?? 100)));
+  const paddingY = Math.max(0, Math.min(60, Number(st.paddingY ?? 10)));
+  const borderRadius = Math.max(0, Math.min(40, Number(st.borderRadius ?? 0)));
+  const fontName = st.fontFamily || 'Roboto';
+  const textColor = st.textColor || '#ffffff';
+  const fontSize = Math.max(10, Math.min(64, Number(st.fontSize ?? 24) || 24));
+  const fontWeight = Math.max(400, Math.min(900, Number(st.fontWeight ?? 700) || 700));
+  const letterSpacing = Number(st.letterSpacing ?? 0);
+  const limit = Math.max(1, Math.min(20, Number(st.limit ?? 10) || 10));
+  const prefix = String(st.prefix || '').trim();
+  const sep = st.separator || '|';
+  const coinLabel = st.coinLabel || 'Coin';
+  const avatarRadius = st.avatarShape === 'circle' ? '50%' : '4px';
+  const showRank = st.showRank !== false;
+  const showAvatar = st.showAvatar !== false;
+  const showCoins = st.showCoins !== false;
+
+  const fontHref = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, '+')}:wght@400;500;600;700;800;900&display=swap`;
+  let rtFontEl = document.getElementById('agiva-dash-rt-font');
+  if (!rtFontEl) {
+    rtFontEl = document.createElement('link');
+    rtFontEl.id = 'agiva-dash-rt-font';
+    rtFontEl.rel = 'stylesheet';
+    document.head.appendChild(rtFontEl);
+  }
+  if (rtFontEl.href !== fontHref) rtFontEl.href = fontHref;
+
+  const rawLb = widgetState?.leaderboard;
+  const liveRows = Array.isArray(rawLb) ? rawLb : (Array.isArray(rawLb?.topGifters) ? rawLb.topGifters : []);
+  const rows = liveRows.length > 0
+    ? liveRows.slice(0, limit)
+    : [
+        { user: 'Andi', coins: 128500, avatar: '' },
+        { user: 'Budi', coins: 42000, avatar: '' },
+        { user: 'Citra', coins: 15000, avatar: '' }
+      ];
+
+  const itemStyle = `font-size:${fontSize}px; color:${esc(textColor)}; font-weight:${fontWeight}; letter-spacing:${letterSpacing}px;`;
+  const sepStyle = `font-size:${fontSize}px; color:${esc(textColor)}; font-weight:${fontWeight};`;
+  const prefixHtml = prefix
+    ? `<span class="rt-item" style="${itemStyle}">${esc(prefix)}</span><span class="rt-sep" style="${sepStyle}">${esc(sep)}</span>`
+    : '';
+  const itemsHtml = rows.map((r, i) => `
+    <span class="rt-item" style="${itemStyle}">
+      <span>${showRank ? `${i + 1}. ` : ''}${esc(r.user)}</span>
+      ${showAvatar ? `<span class="rt-avatar" style="border-radius:${avatarRadius};">${r.avatar ? `<img src="${esc(r.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : LK_AVATAR_FALLBACK_SVG}</span>` : ''}
+      ${showCoins ? `<span>(${Number(r.coins || 0)} ${esc(coinLabel)})</span>` : ''}
+    </span>
+    ${i < rows.length - 1 ? `<span class="rt-sep" style="${sepStyle}">${esc(sep)}</span>` : ''}
+  `).join('');
+
+  const stripHtml = `<span class="rt-strip" style="padding-right:${repeatGap}px;">${prefixHtml}${itemsHtml}</span>`;
+  const barStyle = `background:${hexToRgba(bgColor, bgOpacity)}; padding:${paddingY}px 0; border-radius:${borderRadius}px; font-family:'${esc(fontName)}', 'Inter', sans-serif;`;
+
+  targets.forEach(({ el, isModal }) => {
+    el.innerHTML = `
+      <div class="rt-bar" style="${barStyle}">
+        <div class="rt-track">${stripHtml}</div>
+      </div>
+    `;
+    requestAnimationFrame(() => {
+      const bar = el.querySelector('.rt-bar');
+      const track = el.querySelector('.rt-track');
+      const strip = el.querySelector('.rt-strip');
+      if (!bar || !track || !strip) return;
+
+      const stripWidth = Math.max(1, Math.round(strip.getBoundingClientRect().width));
+      const viewportWidth = Math.max(1, Math.round(bar.getBoundingClientRect().width));
+
+      if (stripWidth < viewportWidth && shortBehavior !== 'scroll') {
+        track.className = 'rt-track is-static';
+        track.style.justifyContent = shortBehavior === 'static_center' ? 'center' : 'flex-start';
+        strip.style.paddingRight = '0px';
+        if (isModal) {
+          const metaEl = document.getElementById('rt-preview-meta');
+          if (metaEl) metaEl.textContent = `Diam · strip ${stripWidth}px · 1 salinan`;
+        }
+        return;
+      }
+
+      const copies = Math.max(2, Math.ceil(viewportWidth / stripWidth) + 1);
+      track.innerHTML = stripHtml.repeat(copies);
+      const cycleSec = Math.max(1, stripWidth / speedPxPerSec);
+      track.style.setProperty('--rt-shift', `-${stripWidth}px`);
+      track.style.animationDuration = `${cycleSec.toFixed(2)}s`;
+      track.className = `rt-track ${direction === 'right' ? 'dir-right' : 'dir-left'}`;
+
+      if (isModal) {
+        const metaEl = document.getElementById('rt-preview-meta');
+        if (metaEl) {
+          metaEl.textContent = `≈${speedPxPerSec} px/detik · strip ${stripWidth}px · ${cycleSec.toFixed(1)} dtk/siklus · ${copies} salinan`;
+        }
+      }
+    });
+  });
+}
+
+async function renderOverlaysCategoryTabs(populateInputs = true) {
+  if (!widgetState) {
+    try {
+      widgetState = await api('GET', '/api/widgets');
+    } catch {}
+  }
+  const base = getOverlayBaseOrigin();
+  const setUrl = (id, path) => {
+    const el = document.getElementById(id);
+    if (el) el.value = `${base}${path}`;
+  };
+  setUrl('ov-like-url', '/overlay?widget=likeathon');
+  setUrl('ov-chat-url', '/overlay?widget=chatbox');
+  setUrl('ov-topgift-url', '/overlay?widget=topgift');
+  setUrl('ov-topstreak-url', '/overlay?widget=topstreak');
+  setUrl('ov-gifthistory-url', '/overlay?widget=gifthistory');
+  setUrl('ov-running-gifter-url', '/overlay?widget=topgifterticker');
+  setUrl('ov-leaderboard-url', '/overlay?widget=leaderboard');
+  setUrl('gg-overlay-url', '/overlay?widget=giftgallery');
+
+  const gType = document.getElementById('ov-goal-type')?.value || 'coins';
+  setUrl('ov-goal-url', `/overlay?widget=goal&type=${encodeURIComponent(gType)}`);
+
+  // Like Leaderboard Studio
+  const lk = widgetState?.likeathon || {};
+  const lkStyle = lk.style || {};
+  const lkBadge = document.getElementById('ov-like-badge');
+  if (lkBadge) {
+    lkBadge.textContent = lk.active ? `DECAY ON (-${lk.decayPercent || 10}%/${lk.decayIntervalSec || 10}s)` : 'DECAY OFF';
+    lkBadge.style.background = lk.active ? '#55efc4' : '#dfe6e9';
+  }
+  if (populateInputs) {
+    setWidgetCheckIfIdle('lk-ov-auto-decay', Boolean(lk.active), true);
+    setWidgetInputIfIdle('lk-ov-decay-pct', lk.decayPercent ?? 10, true);
+    const dVal = document.getElementById('lk-ov-decay-val');
+    if (dVal) dVal.textContent = `${lk.decayPercent ?? 10}%`;
+    const dHint = document.getElementById('lk-ov-decay-hint');
+    if (dHint) dHint.textContent = `* Mengurangi ${lk.decayPercent ?? 10}% jumlah point setiap ${lk.decayIntervalSec ?? 10} detik`;
+
+    setWidgetInputIfIdle('lk-font-family', lkStyle.fontFamily || 'Roboto', true);
+    setWidgetInputIfIdle('lk-font-size', lkStyle.fontSize ?? 16, true);
+    setWidgetInputIfIdle('lk-line-gap', lkStyle.lineGap ?? 15, true);
+    setWidgetInputIfIdle('lk-letter-spacing', lkStyle.letterSpacing ?? 1, true);
+    setWidgetInputIfIdle('lk-username-color', lkStyle.usernameColor || '#38bdf8', true);
+    setWidgetInputIfIdle('lk-point-color', lkStyle.pointColor || '#e2e8f0', true);
+    setWidgetInputIfIdle('lk-rank-color', lkStyle.rankColor || '#e2e8f0', true);
+    setWidgetCheckIfIdle('lk-align-right', Boolean(lkStyle.alignRight), true);
+    setWidgetCheckIfIdle('lk-show-rank', lkStyle.showRank !== false, true);
+    setWidgetCheckIfIdle('lk-show-crown', lkStyle.showCrown !== false, true);
+    setWidgetCheckIfIdle('lk-show-trophy', lkStyle.showTrophy !== false, true);
+    setWidgetCheckIfIdle('lk-show-heart', lkStyle.showHeart !== false, true);
+    setWidgetCheckIfIdle('lk-animate-heart', lkStyle.animateHeart !== false, true);
+  }
+  renderLikeLeaderboardPreview(populateInputs ? null : readLikeStyleFromInputs());
+
+  const lkHistEl = document.getElementById('ov-like-history');
+  if (lkHistEl) {
+    const hist = Array.isArray(widgetState?.likeHistory) ? widgetState.likeHistory : [];
+    lkHistEl.innerHTML = hist.length === 0
+      ? '<div class="form-hint">Belum ada aktivitas like pada sesi ini.</div>'
+      : hist.slice(0, 10).map(h => `
+        <div class="loyalty-row">
+          <span>❤️ <strong>@${esc(h.user)}</strong> (+${Number(h.count || 1).toLocaleString('id-ID')} like)</span>
+          <span class="form-hint" style="margin:0;">${h.time ? new Date(h.time).toLocaleTimeString() : ''}</span>
+        </div>
+      `).join('');
+  }
+
+  // Top Gift & Top Streak
+  const rec = widgetState?.records || {};
+  const tgUser = document.getElementById('ov-topgift-user');
+  const tgVal = document.getElementById('ov-topgift-val');
+  if (tgUser) tgUser.textContent = rec.topGift ? `👤 @${rec.topGift.user}` : '👤 CONTOH PENONTON';
+  if (tgVal) tgVal.textContent = rec.topGift ? `${Number(rec.topGift.coins || 0).toLocaleString('id-ID')}C` : '34.999C';
+
+  const tsUser = document.getElementById('ov-topstreak-user');
+  const tsVal = document.getElementById('ov-topstreak-val');
+  if (tsUser) tsUser.textContent = rec.topStreak ? `👤 @${rec.topStreak.user}` : '👤 CONTOH PENONTON';
+  if (tsVal) tsVal.textContent = rec.topStreak ? `${Number(rec.topStreak.repeatCount || 1)}X` : '50X';
+
+  // Top Gifter Studio (Leaderboard, Gift History, Running Text)
+  const tg = widgetState?.topGifter || {};
+  const tgStyle = tg.style || {};
+  const ghStyle = tg.giftHistoryStyle || {};
+  const rtStyle = tg.runningGifterStyle || {};
+  if (populateInputs) {
+    const srcVal = tg.dataSource || 'realtime';
+    document.querySelectorAll('input[name="tg-data-source"]').forEach(rad => {
+      rad.checked = (rad.value === srcVal);
+      rad.closest('.tg-source-option')?.classList.toggle('active', rad.checked);
+    });
+
+    setWidgetInputIfIdle('tg-font-family', tgStyle.fontFamily || 'Roboto', true);
+    setWidgetInputIfIdle('tg-font-size', tgStyle.fontSize ?? 16, true);
+    setWidgetInputIfIdle('tg-line-gap', tgStyle.lineGap ?? 15, true);
+    setWidgetInputIfIdle('tg-letter-spacing', tgStyle.letterSpacing ?? 1, true);
+    setWidgetInputIfIdle('tg-username-color', tgStyle.usernameColor || '#38bdf8', true);
+    setWidgetInputIfIdle('tg-point-color', tgStyle.pointColor || '#e2e8f0', true);
+    setWidgetInputIfIdle('tg-rank-color', tgStyle.rankColor || '#e2e8f0', true);
+    setWidgetCheckIfIdle('tg-align-right', Boolean(tgStyle.alignRight), true);
+    setWidgetCheckIfIdle('tg-show-rank', tgStyle.showRank !== false, true);
+    setWidgetCheckIfIdle('tg-show-crown', tgStyle.showCrown !== false, true);
+    setWidgetCheckIfIdle('tg-show-trophy', tgStyle.showTrophy !== false, true);
+    setWidgetCheckIfIdle('tg-show-coin', tgStyle.showCoin !== false, true);
+    setWidgetCheckIfIdle('tg-animate-coin', tgStyle.animateCoin !== false, true);
+
+    setWidgetInputIfIdle('gh-max-items', ghStyle.maxItems ?? 5, true);
+    setWidgetInputIfIdle('gh-font-size', ghStyle.fontSize ?? 16, true);
+    setWidgetInputIfIdle('gh-text-color', ghStyle.textColor || '#ffffff', true);
+    setWidgetInputIfIdle('gh-coin-color', ghStyle.coinColor || '#facc15', true);
+    setWidgetInputIfIdle('gh-bg-opacity', ghStyle.bgOpacity ?? 60, true);
+    const ghOpVal = document.getElementById('gh-bg-opacity-val');
+    if (ghOpVal) ghOpVal.textContent = `${ghStyle.bgOpacity ?? 60}%`;
+    setWidgetCheckIfIdle('gh-show-avatar', ghStyle.showAvatar !== false, true);
+    setWidgetCheckIfIdle('gh-show-gift-img', ghStyle.showGiftImage !== false, true);
+    setWidgetCheckIfIdle('gh-show-coins', ghStyle.showCoins !== false, true);
+
+    setWidgetInputIfIdle('rt-speed-px', rtStyle.speedPxPerSec ?? 100, true);
+    setWidgetInputIfIdle('rt-speed-px-range', rtStyle.speedPxPerSec ?? 100, true);
+    setWidgetInputIfIdle('rt-repeat-gap', rtStyle.repeatGap ?? 80, true);
+    setWidgetInputIfIdle('rt-repeat-gap-range', rtStyle.repeatGap ?? 80, true);
+    setWidgetInputIfIdle('rt-direction', rtStyle.direction || 'left', true);
+    setWidgetInputIfIdle('rt-short-behavior', rtStyle.shortBehavior || 'scroll', true);
+    setWidgetInputIfIdle('rt-bg-color', rtStyle.bgColor || '#5f9ea0', true);
+    setWidgetInputIfIdle('rt-bg-opacity', rtStyle.bgOpacity ?? 100, true);
+    const rtOpVal = document.getElementById('rt-bg-opacity-val');
+    if (rtOpVal) rtOpVal.textContent = `${rtStyle.bgOpacity ?? 100}%`;
+    setWidgetInputIfIdle('rt-padding-y', rtStyle.paddingY ?? 10, true);
+    setWidgetInputIfIdle('rt-border-radius', rtStyle.borderRadius ?? 0, true);
+    setWidgetInputIfIdle('rt-font-family', rtStyle.fontFamily || 'Roboto', true);
+    setWidgetInputIfIdle('rt-text-color', rtStyle.textColor || '#ffffff', true);
+    setWidgetInputIfIdle('rt-font-size', rtStyle.fontSize ?? 24, true);
+    setWidgetInputIfIdle('rt-font-weight', String(rtStyle.fontWeight ?? 700), true);
+    setWidgetInputIfIdle('rt-letter-spacing', rtStyle.letterSpacing ?? 0, true);
+    setWidgetInputIfIdle('rt-limit', rtStyle.limit ?? 10, true);
+    setWidgetInputIfIdle('rt-prefix', rtStyle.prefix || '', true);
+    setWidgetInputIfIdle('rt-separator', rtStyle.separator || '|', true);
+    setWidgetInputIfIdle('rt-coin-label', rtStyle.coinLabel || 'Coin', true);
+    setWidgetInputIfIdle('rt-avatar-shape', rtStyle.avatarShape || 'rounded', true);
+    setWidgetCheckIfIdle('rt-show-rank', rtStyle.showRank !== false, true);
+    setWidgetCheckIfIdle('rt-show-avatar', rtStyle.showAvatar !== false, true);
+    setWidgetCheckIfIdle('rt-show-coins', rtStyle.showCoins !== false, true);
+  }
+  renderTopGifterPreview(populateInputs ? null : readTopGifterStyleFromInputs());
+  renderGiftHistoryPreview(populateInputs ? null : readGiftHistoryStyleFromInputs());
+  renderRunningGifterPreview(populateInputs ? null : readRunningGifterStyleFromInputs());
+
+  // Goals Preview
+  const goalObj = widgetState?.goals?.[gType] || { title: 'Target Goal', current: 0, target: 100 };
+  const ovGoalBadge = document.getElementById('ov-goal-badge');
+  if (ovGoalBadge) ovGoalBadge.textContent = gType.toUpperCase();
+  const ovGoalPrev = document.getElementById('ov-goal-preview');
+  if (ovGoalPrev) {
+    const pct = Math.min(100, Math.round(((Number(goalObj.current) || 0) / Math.max(1, Number(goalObj.target) || 100)) * 100));
+    ovGoalPrev.innerHTML = `
+      <div style="width:100%; max-width:440px;">
+        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:14px;margin-bottom:8px;">
+          <span>${esc(goalObj.title)}</span>
+          <span style="color:#facc15;">${Number(goalObj.current || 0).toLocaleString('id-ID')} / ${Number(goalObj.target || 100).toLocaleString('id-ID')} (${pct}%)</span>
+        </div>
+        <div style="width:100%;height:20px;background:#1e293b;border-radius:999px;overflow:hidden;border:1px solid #334155;">
+          <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#6366f1,#22c55e);"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Gallery Gift
+  const ggStyle = widgetState?.giftGallery?.style || {};
+  if (populateInputs) {
+    setWidgetInputIfIdle('gg-font-family', ggStyle.fontFamily || 'Luckiest Guy', true);
+    setWidgetInputIfIdle('gg-font-size', ggStyle.fontSize ?? 28, true);
+    setWidgetInputIfIdle('gg-gift-size', ggStyle.giftSize ?? 72, true);
+    setWidgetInputIfIdle('gg-line-gap', ggStyle.lineGap ?? 12, true);
+    setWidgetInputIfIdle('gg-col-gap', ggStyle.colGap ?? ggStyle.lineGap ?? 12, true);
+    setWidgetInputIfIdle('gg-letter-spacing', ggStyle.letterSpacing ?? 1, true);
+    setWidgetInputIfIdle('gg-title-offset', ggStyle.titleOffsetY ?? 100, true);
+    setWidgetInputIfIdle('gg-counter-offset', ggStyle.counterOffsetY ?? 130, true);
+    setWidgetInputIfIdle('gg-title-color', ggStyle.titleColor || '#ffffff', true);
+    setWidgetInputIfIdle('gg-counter-color', ggStyle.counterColor || '#facc15', true);
+    setWidgetCheckIfIdle('gg-show-gift', ggStyle.showGiftImage !== false, true);
+    setWidgetCheckIfIdle('gg-show-counter', ggStyle.showCounter !== false, true);
+    setWidgetInputIfIdle('gg-layout-mode', ggStyle.layoutMode || 'grid', true);
+    setWidgetInputIfIdle('gg-columns', ggStyle.columns ?? 2, true);
+    setWidgetInputIfIdle('gg-rows', ggStyle.rows ?? 0, true);
+    setWidgetInputIfIdle('gg-gift-opacity', ggStyle.giftOpacity ?? 90, true);
+    const opLbl = document.getElementById('gg-opacity-val');
+    if (opLbl) opLbl.textContent = `${ggStyle.giftOpacity ?? 90}%`;
+    syncGalleryLayoutInputsState();
+  }
+  renderGiftGalleryPreview(populateInputs ? null : readGalleryStyleFromInputs());
+  renderGiftGalleryItems();
+}
+
+document.getElementById('ov-goal-type')?.addEventListener('change', () => renderOverlaysCategoryTabs(false));
+
+document.getElementById('lk-ov-auto-decay')?.addEventListener('change', async (e) => {
+  const active = Boolean(e.target.checked);
+  const decayPercent = Number(document.getElementById('lk-ov-decay-pct')?.value || 10);
+  const res = await api('POST', '/api/widgets/likeathon', { action: 'config', active, decayPercent });
+  if (res.likeathon && widgetState) widgetState.likeathon = res.likeathon;
+  renderOverlaysCategoryTabs(true);
+  toast(`Pengurangan Otomatis: ${active ? 'AKTIF' : 'NONAKTIF'}`, active ? 'success' : 'info');
+});
+
+document.getElementById('lk-ov-decay-pct')?.addEventListener('input', (e) => {
+  const pct = Number(e.target.value || 10);
+  const dVal = document.getElementById('lk-ov-decay-val');
+  if (dVal) dVal.textContent = `${pct}%`;
+  const dHint = document.getElementById('lk-ov-decay-hint');
+  if (dHint) dHint.textContent = `* Mengurangi ${pct}% jumlah point setiap ${widgetState?.likeathon?.decayIntervalSec || 10} detik`;
+});
+
+document.getElementById('lk-ov-decay-pct')?.addEventListener('change', async (e) => {
+  const decayPercent = Number(e.target.value || 10);
+  const res = await api('POST', '/api/widgets/likeathon', { action: 'config', decayPercent });
+  if (res.likeathon && widgetState) widgetState.likeathon = res.likeathon;
+  renderOverlaysCategoryTabs(true);
+  toast(`Intensitas pengurangan diatur ke ${decayPercent}%`, 'info');
+});
+
+[
+  'lk-font-family', 'lk-font-size', 'lk-line-gap', 'lk-letter-spacing',
+  'lk-username-color', 'lk-point-color', 'lk-rank-color', 'lk-align-right',
+  'lk-show-rank', 'lk-show-crown', 'lk-show-trophy', 'lk-show-heart', 'lk-animate-heart'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const onLkChange = () => renderLikeLeaderboardPreview(readLikeStyleFromInputs());
+  el.addEventListener('input', onLkChange);
+  el.addEventListener('change', onLkChange);
+});
+
+document.getElementById('btn-lk-style-save')?.addEventListener('click', async () => {
+  const style = readLikeStyleFromInputs();
+  const res = await api('POST', '/api/widgets/likeathon', { action: 'style', style });
+  if (res.likeathon && widgetState) widgetState.likeathon = res.likeathon;
+  renderOverlaysCategoryTabs(true);
+  toast('Tampilan Like Leaderboard disimpan & diterapkan ke Overlay!', 'success');
+});
+
+document.getElementById('btn-lk-style-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/likeathon', { action: 'reset_style' });
+  if (res.likeathon && widgetState) widgetState.likeathon = res.likeathon;
+  renderOverlaysCategoryTabs(true);
+  toast('Gaya Like Leaderboard dikembalikan ke default.', 'info');
+});
+
+document.getElementById('btn-lk-test')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/likeathon', { action: 'test' });
+  if (res.likeathon && widgetState) widgetState.likeathon = res.likeathon;
+  const fresh = await api('GET', '/api/widgets');
+  if (fresh) widgetState = fresh;
+  renderOverlaysCategoryTabs(false);
+  toast('Data Tes Like Leaderboard dikirim ke Overlay!', 'success');
+});
+
+document.getElementById('btn-ov-like-reset')?.addEventListener('click', async () => {
+  await api('POST', '/api/widgets/likeathon', { action: 'reset' });
+  const fresh = await api('GET', '/api/widgets');
+  if (fresh) widgetState = fresh;
+  renderOverlaysCategoryTabs(false);
+  toast('Skor & Riwayat Like Leaderboard di-reset.', 'info');
+});
+
+document.getElementById('btn-ov-test-topgift')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/records/test', { type: 'topGift' });
+  if (res.records && widgetState) widgetState.records = res.records;
+  renderOverlaysCategoryTabs(false);
+  toast('Tes Top Gift dikirim ke Overlay!', 'success');
+});
+document.getElementById('btn-ov-test-topstreak')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/records/test', { type: 'topStreak' });
+  if (res.records && widgetState) widgetState.records = res.records;
+  renderOverlaysCategoryTabs(false);
+  toast('Tes Top Streak dikirim ke Overlay!', 'success');
+});
+document.getElementById('btn-ov-reset-topgift')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/records/reset');
+  if (res.records && widgetState) widgetState.records = res.records;
+  renderOverlaysCategoryTabs(false);
+  toast('Rekor Top Gift & Streak di-reset.', 'info');
+});
+document.getElementById('btn-ov-reset-topstreak')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/records/reset');
+  if (res.records && widgetState) widgetState.records = res.records;
+  renderOverlaysCategoryTabs(false);
+  toast('Rekor Top Gift & Streak di-reset.', 'info');
+});
+
+document.querySelectorAll('input[name="tg-data-source"]').forEach(rad => {
+  rad.addEventListener('change', async () => {
+    if (!rad.checked) return;
+    document.querySelectorAll('.tg-source-option').forEach(lbl => lbl.classList.remove('active'));
+    rad.closest('.tg-source-option')?.classList.add('active');
+    const res = await api('POST', '/api/widgets/top-gifter', { action: 'config', dataSource: rad.value });
+    if (widgetState) {
+      if (res.topGifter) widgetState.topGifter = res.topGifter;
+      if (res.leaderboard) widgetState.leaderboard = res.leaderboard;
+    }
+    renderOverlaysCategoryTabs(false);
+    toast(`Sumber data Top Gifter diubah ke: ${rad.value}`, 'info');
+  });
+});
+
+[
+  'tg-font-family', 'tg-font-size', 'tg-line-gap', 'tg-letter-spacing',
+  'tg-username-color', 'tg-point-color', 'tg-rank-color', 'tg-align-right',
+  'tg-show-rank', 'tg-show-crown', 'tg-show-trophy', 'tg-show-coin', 'tg-animate-coin'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const onTgChange = () => renderTopGifterPreview(readTopGifterStyleFromInputs());
+  el.addEventListener('input', onTgChange);
+  el.addEventListener('change', onTgChange);
+});
+
+document.getElementById('btn-tg-style-save')?.addEventListener('click', async () => {
+  const style = readTopGifterStyleFromInputs();
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'style', style });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  renderOverlaysCategoryTabs(true);
+  toast('Tampilan Top Gifter Leaderboard disimpan & diterapkan ke Overlay!', 'success');
+});
+
+document.getElementById('btn-tg-style-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'reset_style' });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  renderOverlaysCategoryTabs(true);
+  toast('Gaya Top Gifter Leaderboard dikembalikan ke default.', 'info');
+});
+
+document.getElementById('btn-tg-test')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'test' });
+  if (widgetState) {
+    if (res.topGifter) widgetState.topGifter = res.topGifter;
+    if (res.leaderboard) widgetState.leaderboard = res.leaderboard;
+    if (res.giftHistory) widgetState.giftHistory = res.giftHistory;
+  }
+  renderOverlaysCategoryTabs(false);
+  toast('Data Tes Top Gifter dikirim ke Overlay!', 'success');
+});
+
+document.getElementById('btn-ov-tg-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'reset', all: true });
+  if (widgetState) {
+    if (res.topGifter) widgetState.topGifter = res.topGifter;
+    if (res.leaderboard) widgetState.leaderboard = res.leaderboard;
+  }
+  renderOverlaysCategoryTabs(false);
+  toast('Leaderboard Top Gifter di-reset.', 'info');
+});
+
+document.getElementById('btn-gh-customize')?.addEventListener('click', () => {
+  const panel = document.getElementById('gh-customize-panel');
+  if (panel) panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
+});
+
+[
+  'gh-max-items', 'gh-font-size', 'gh-text-color', 'gh-coin-color',
+  'gh-bg-opacity', 'gh-show-avatar', 'gh-show-gift-img', 'gh-show-coins'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const onGhChange = () => {
+    if (id === 'gh-bg-opacity') {
+      const lbl = document.getElementById('gh-bg-opacity-val');
+      if (lbl) lbl.textContent = `${el.value}%`;
+    }
+    renderGiftHistoryPreview(readGiftHistoryStyleFromInputs());
+  };
+  el.addEventListener('input', onGhChange);
+  el.addEventListener('change', onGhChange);
+});
+
+document.getElementById('btn-gh-style-save')?.addEventListener('click', async () => {
+  const style = readGiftHistoryStyleFromInputs();
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'gift_history_style', style });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  renderOverlaysCategoryTabs(true);
+  toast('Tampilan Gift History disimpan & diterapkan ke Overlay!', 'success');
+});
+
+document.getElementById('btn-gh-style-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'reset_gift_history_style' });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  renderOverlaysCategoryTabs(true);
+  toast('Gaya Gift History dikembalikan ke default.', 'info');
+});
+
+document.getElementById('btn-gh-test')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'test_gift_history' });
+  if (res.giftHistory && widgetState) widgetState.giftHistory = res.giftHistory;
+  renderOverlaysCategoryTabs(false);
+  toast('Contoh Gift History dikirim ke Overlay!', 'success');
+});
+
+document.getElementById('btn-gh-clear')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'clear_gift_history' });
+  if (res.giftHistory && widgetState) widgetState.giftHistory = res.giftHistory;
+  renderOverlaysCategoryTabs(false);
+  toast('Riwayat Gift History dibersihkan.', 'info');
+});
+
+document.getElementById('btn-rt-customize')?.addEventListener('click', () => {
+  const modal = document.getElementById('modal-rt-customize');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  renderOverlaysCategoryTabs(true);
+  renderRunningGifterPreview(readRunningGifterStyleFromInputs());
+});
+
+document.querySelectorAll('.rt-seg-tab').forEach(tabBtn => {
+  tabBtn.addEventListener('click', () => {
+    const key = tabBtn.dataset.rtTab;
+    document.querySelectorAll('.rt-seg-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+    document.querySelectorAll('.rt-seg-pane').forEach(p => {
+      p.style.display = p.id === `rt-pane-${key}` ? 'block' : 'none';
+    });
+  });
+});
+
+const bindRtSyncPair = (rangeId, numId) => {
+  const rangeEl = document.getElementById(rangeId);
+  const numEl = document.getElementById(numId);
+  if (!rangeEl || !numEl) return;
+  const fromRange = () => {
+    numEl.value = rangeEl.value;
+    renderRunningGifterPreview(readRunningGifterStyleFromInputs());
+  };
+  const fromNum = () => {
+    rangeEl.value = numEl.value;
+    renderRunningGifterPreview(readRunningGifterStyleFromInputs());
+  };
+  rangeEl.addEventListener('input', fromRange);
+  rangeEl.addEventListener('change', fromRange);
+  numEl.addEventListener('input', fromNum);
+  numEl.addEventListener('change', fromNum);
+};
+bindRtSyncPair('rt-speed-px-range', 'rt-speed-px');
+bindRtSyncPair('rt-repeat-gap-range', 'rt-repeat-gap');
+
+[
+  'rt-direction', 'rt-short-behavior', 'rt-bg-color', 'rt-bg-opacity',
+  'rt-padding-y', 'rt-border-radius', 'rt-font-family', 'rt-text-color',
+  'rt-font-size', 'rt-font-weight', 'rt-letter-spacing', 'rt-limit',
+  'rt-prefix', 'rt-separator', 'rt-coin-label', 'rt-avatar-shape',
+  'rt-show-rank', 'rt-show-avatar', 'rt-show-coins'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const onRtChange = () => {
+    if (id === 'rt-bg-opacity') {
+      const lbl = document.getElementById('rt-bg-opacity-val');
+      if (lbl) lbl.textContent = `${el.value}%`;
+    }
+    renderRunningGifterPreview(readRunningGifterStyleFromInputs());
+  };
+  el.addEventListener('input', onRtChange);
+  el.addEventListener('change', onRtChange);
+});
+
+document.getElementById('btn-rt-style-save')?.addEventListener('click', async () => {
+  const style = readRunningGifterStyleFromInputs();
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'running_style', style });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  const modal = document.getElementById('modal-rt-customize');
+  if (modal) modal.style.display = 'none';
+  renderOverlaysCategoryTabs(true);
+  toast('Tampilan Running Text Top Gifter disimpan & diterapkan ke Overlay!', 'success');
+});
+
+document.getElementById('btn-rt-style-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/top-gifter', { action: 'reset_running_style' });
+  if (res.topGifter && widgetState) widgetState.topGifter = res.topGifter;
+  renderOverlaysCategoryTabs(true);
+  renderRunningGifterPreview();
+  toast('Gaya Running Text dikembalikan ke default.', 'info');
+});
+
+[
+  'gg-font-family', 'gg-font-size', 'gg-gift-size', 'gg-line-gap', 'gg-col-gap', 'gg-letter-spacing',
+  'gg-title-offset', 'gg-counter-offset', 'gg-title-color', 'gg-counter-color',
+  'gg-show-gift', 'gg-show-counter', 'gg-layout-mode', 'gg-columns', 'gg-rows',
+  'gg-gift-opacity'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const onChg = () => {
+    if (id === 'gg-gift-opacity') {
+      const lbl = document.getElementById('gg-opacity-val');
+      if (lbl) lbl.textContent = `${el.value}%`;
+    }
+    if (id === 'gg-layout-mode') {
+      syncGalleryLayoutInputsState();
+    }
+    renderGiftGalleryPreview(readGalleryStyleFromInputs());
+  };
+  el.addEventListener('input', onChg);
+  el.addEventListener('change', onChg);
+});
+
+document.getElementById('btn-gg-style-save')?.addEventListener('click', async () => {
+  const style = readGalleryStyleFromInputs();
+  const res = await api('POST', '/api/widgets/gift-gallery', { action: 'style', style });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(true);
+  toast('Tampilan Gallery Gift disimpan & diterapkan ke Overlay!', 'success');
+});
+
+document.getElementById('btn-gg-style-reset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/gift-gallery', { action: 'reset_style' });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(true);
+  toast('Gaya Gallery Gift dikembalikan ke default.', 'info');
+});
+
+document.getElementById('btn-gg-add-gift')?.addEventListener('click', () => {
+  window.openGalleryItemModal(null);
+});
+
+document.getElementById('btn-gg-sync-preset')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/gift-gallery', { action: 'sync_preset' });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(false);
+  toast('Daftar gift berhasil diimpor dari Preset aktif!', 'success');
+});
+
+document.getElementById('btn-gg-reset-counts')?.addEventListener('click', async () => {
+  const res = await api('POST', '/api/widgets/gift-gallery', { action: 'reset_all_counts' });
+  if (res.giftGallery && widgetState) widgetState.giftGallery = res.giftGallery;
+  renderOverlaysCategoryTabs(false);
+  toast('Semua counter Gallery Gift di-reset ke 0.', 'info');
 });
 
 init();

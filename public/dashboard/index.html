@@ -6,6 +6,10 @@
   <title>Agiva LiveMod — Universal Streamer Game Bridge</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link id="agiva-dash-gg-font" rel="stylesheet">
+  <link id="agiva-dash-lk-font" rel="stylesheet">
+  <link id="agiva-dash-tg-font" rel="stylesheet">
+  <link id="agiva-dash-rt-font" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,7 +20,7 @@
         <div class="brand-icon" aria-hidden="true">🎮</div>
         <div class="brand-text">
           <span class="brand-name">Agiva Mod</span>
-          <span class="brand-sub">Universal Bridge v1.7.5</span>
+          <span class="brand-sub">Universal Bridge v1.7.7</span>
         </div>
       </div>
       <nav class="sidebar-nav">
@@ -59,6 +63,28 @@
         <a href="#" class="nav-item" data-tab="settings">
           <span class="nav-icon" aria-hidden="true">🔧</span>
           <span>Settings &amp; Drivers</span>
+        </a>
+        <div class="sidebar-section-label">OVERLAYS</div>
+        <a href="#" class="nav-item" data-tab="ov-like-leaderboard">
+          <span class="nav-icon" aria-hidden="true">❤️</span>
+          <span>Like Leaderboard</span>
+        </a>
+        <a href="#" class="nav-item" data-tab="ov-chat">
+          <span class="nav-icon" aria-hidden="true">💬</span>
+          <span>Chat</span>
+        </a>
+        <a href="#" class="nav-item" data-tab="ov-top-gifter">
+          <span class="nav-icon" aria-hidden="true">🎁</span>
+          <span>Top Gifter</span>
+        </a>
+        <a href="#" class="nav-item" data-tab="ov-goals">
+          <span class="nav-icon" aria-hidden="true">🎯</span>
+          <span>Goals</span>
+        </a>
+        <a href="#" class="nav-item" data-tab="ov-gift-gallery">
+          <span class="nav-icon" aria-hidden="true">🏛️</span>
+          <span>Gallery Gift</span>
+          <span class="nav-badge-update">Update</span>
         </a>
       </nav>
       <div class="sidebar-footer">
@@ -651,13 +677,13 @@
           <div class="card settings-card" id="card-app-updates">
             <div class="card-header">
               <span>🚀 Informasi Aplikasi &amp; Pembaruan (GitHub)</span>
-              <span class="badge info" id="app-version-badge">v1.7.5</span>
+              <span class="badge info" id="app-version-badge">v1.7.7</span>
             </div>
             <div class="settings-form">
               <div class="app-info-grid">
                 <div class="info-item">
                   <span class="info-label">Versi Terinstal:</span>
-                  <span class="info-val" id="info-current-ver">v1.7.5</span>
+                  <span class="info-val" id="info-current-ver">v1.7.7</span>
                 </div>
                 <div class="info-item">
                   <span class="info-label">Mode Aplikasi:</span>
@@ -692,7 +718,7 @@
                 <!-- Box when update is available -->
                 <div class="update-banner" id="update-banner" style="display: none;">
                   <div class="update-banner-title">
-                    <span class="badge success" id="update-new-ver-badge">v1.7.5</span>
+                    <span class="badge success" id="update-new-ver-badge">v1.7.7</span>
                     <strong id="update-release-title">Agiva Mod Rilis Baru!</strong>
                   </div>
                   <div class="update-notes-box" id="update-release-notes"></div>
@@ -922,6 +948,7 @@
             <button type="button" class="btn-sm primary" data-copy-overlay="/overlay?widget=all">🌟 URL Semua Widget</button>
             <button type="button" class="btn-sm" data-copy-overlay="/overlay?widget=chatbox">💬 URL Chat Box</button>
             <button type="button" class="btn-sm" data-copy-overlay="/overlay?widget=giftfeed">🎁 URL Gift Feed</button>
+            <button type="button" class="btn-sm primary" data-copy-overlay="/overlay?widget=giftgallery">🖼️ URL Gift Gallery</button>
             <button type="button" class="btn-sm" data-copy-overlay="/overlay?widget=viewers">👁️ URL Viewer Count</button>
             <button type="button" class="btn-sm" data-copy-overlay="/overlay?widget=followers">👤 URL Follower Count</button>
             <button type="button" class="btn-sm" data-copy-overlay="/overlay?widget=slider">🎯 URL Interaction Slider</button>
@@ -1957,6 +1984,599 @@
           </div>
         </div>
       </section>
+
+      <!-- OVERLAYS TAB 1: Like Leaderboard -->
+      <section class="tab-content" id="tab-ov-like-leaderboard">
+        <div class="settings-grid">
+          <!-- Card 1: URL & Pengurangan Otomatis -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>❤️ Like Leaderboard — Pasang Overlay</span>
+              <span class="badge-pill" id="ov-like-badge">DECAY OFF</span>
+            </div>
+            <div class="settings-form">
+              <p class="form-hint">Tampilkan peringkat 10 penonton berdasarkan jumlah like (taptap) saat live berlangsung, lengkap dengan fitur pengurangan otomatis dalam interval tertentu.</p>
+              <div class="ov-url-row">
+                <span style="font-weight:700; font-size:12px;">Overlay</span>
+                <input type="text" id="ov-like-url" class="form-input" readonly>
+                <button type="button" class="btn-sm primary" data-copy-input="ov-like-url">📋 Salin</button>
+              </div>
+
+              <hr style="border:none; border-top:1px dashed var(--line); margin:10px 0;">
+
+              <label class="form-label">Pengurangan Otomatis</label>
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="lk-ov-auto-decay"> Pengurangan Otomatis
+              </label>
+              <div>
+                <label class="form-label" for="lk-ov-decay-pct">Intensitas (default: 10%): <strong id="lk-ov-decay-val">10%</strong></label>
+                <input type="range" id="lk-ov-decay-pct" min="1" max="50" value="10" style="width:100%;">
+                <div class="form-hint" id="lk-ov-decay-hint" style="margin-top:4px;">* Mengurangi 10% jumlah point setiap 10 detik</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Customize Overlay -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>🎨 Customize Overlay</span>
+            </div>
+            <div class="settings-form">
+              <label class="form-label" for="lk-font-family">Pilih Font</label>
+              <select id="lk-font-family" class="form-input">
+                <option value="Roboto">Roboto (Default)</option>
+                <option value="Inter">Inter</option>
+                <option value="Poppins">Poppins</option>
+                <option value="Luckiest Guy">Luckiest Guy</option>
+                <option value="Fredoka">Fredoka</option>
+                <option value="Space Grotesk">Space Grotesk</option>
+                <option value="Orbitron">Orbitron</option>
+                <option value="JetBrains Mono">JetBrains Mono</option>
+              </select>
+
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="lk-font-size">Ukuran Font (default: 16)</label>
+                  <input type="number" id="lk-font-size" class="form-input" value="16" min="10" max="48">
+                </div>
+                <div>
+                  <label class="form-label" for="lk-line-gap">Jarak Baris (default: 15)</label>
+                  <input type="number" id="lk-line-gap" class="form-input" value="15" min="0" max="60">
+                </div>
+                <div>
+                  <label class="form-label" for="lk-letter-spacing">Jarak Karakter (default: 1)</label>
+                  <input type="number" id="lk-letter-spacing" class="form-input" value="1" min="-2" max="15">
+                </div>
+                <div>
+                  <label class="form-label" for="lk-username-color">Warna Font Username</label>
+                  <input type="color" id="lk-username-color" class="form-input" value="#38bdf8" style="height:38px; padding:2px;">
+                </div>
+                <div>
+                  <label class="form-label" for="lk-point-color">Warna Font Point</label>
+                  <input type="color" id="lk-point-color" class="form-input" value="#e2e8f0" style="height:38px; padding:2px;">
+                </div>
+                <div>
+                  <label class="form-label" for="lk-rank-color">Warna Font Rank</label>
+                  <input type="color" id="lk-rank-color" class="form-input" value="#e2e8f0" style="height:38px; padding:2px;">
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <label class="checkbox-label"><input type="checkbox" id="lk-align-right"> Rata Kanan</label>
+                <label class="checkbox-label"><input type="checkbox" id="lk-show-rank" checked> Tampilkan Rank</label>
+                <label class="checkbox-label"><input type="checkbox" id="lk-show-crown" checked> Tampilkan Crown</label>
+                <label class="checkbox-label"><input type="checkbox" id="lk-show-trophy" checked> Tampilkan Trophy</label>
+                <label class="checkbox-label"><input type="checkbox" id="lk-show-heart" checked> Tampilkan Simbol Hati</label>
+                <label class="checkbox-label"><input type="checkbox" id="lk-animate-heart" checked> Animasi Hati</label>
+              </div>
+
+              <div class="input-row">
+                <button type="button" class="btn-sm danger" id="btn-lk-style-reset">🔄 Reset</button>
+                <button type="button" class="btn-primary" id="btn-lk-style-save">💾 Simpan</button>
+                <button type="button" class="btn-sm" id="btn-lk-test">✨ Test</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Preview -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>👁️ Preview <span class="form-hint" style="display:inline; margin-left:6px;">(Bagian ini hanya berfungsi sebagai preview)</span></span>
+              <button type="button" class="btn-sm danger" id="btn-ov-like-reset">🗑️ Reset Leaderboard</button>
+            </div>
+            <div class="settings-form">
+              <div class="ov-preview-stage" id="ov-like-preview" style="align-items:flex-start; justify-content:flex-start; min-height:260px;"></div>
+            </div>
+          </div>
+
+          <!-- Card 4: Riwayat -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>📜 Riwayat</span>
+            </div>
+            <div class="settings-form">
+              <p class="form-hint">Riwayat 10 like terakhir, data tidak tersimpan dan akan hilang.</p>
+              <div class="loyalty-list" id="ov-like-history" style="max-height:260px;">
+                <div class="form-hint">Belum ada aktivitas like pada sesi ini.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAYS TAB 2: Chat Box -->
+      <section class="tab-content" id="tab-ov-chat">
+        <div class="settings-grid">
+          <div class="card settings-card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <span>💬 Live Chat Box Overlay</span>
+              <span class="badge-pill">LIVE</span>
+            </div>
+            <div class="settings-form">
+              <p class="form-hint">Menampilkan komentar chat TikTok Live &amp; balasan Chatbot secara transparan di layar stream Anda.</p>
+              <div class="ov-preview-stage" id="ov-chat-preview" style="align-items:stretch; text-align:left; max-width:520px; width:100%; margin:0 auto 12px;">
+                <div style="font-size:12px; color:#94a3b8; font-weight:800; margin-bottom:6px;">💬 LIVE CHAT PREVIEW</div>
+                <div style="font-size:13px; color:#f8fafc;"><strong>@Penonton1:</strong> Halo bang semangat live nya! 🔥</div>
+                <div style="font-size:13px; color:#4ade80; margin-top:4px;"><strong>@AgivaBot:</strong> Terima kasih sudah mampir! Ketik !help</div>
+              </div>
+              <div class="ov-url-row">
+                <span style="font-weight:700; font-size:12px;">Overlay</span>
+                <input type="text" id="ov-chat-url" class="form-input" readonly>
+                <button type="button" class="btn-sm primary" data-copy-input="ov-chat-url">📋 Salin</button>
+              </div>
+              <div class="input-row">
+                <button type="button" class="btn-sm" data-open-tab="widgets">⚙️ Customize Tema</button>
+                <button type="button" class="btn-sm" data-open-tab="loyalty">🤖 Pengaturan Chatbot</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAYS TAB 3: Top Gifter (Gift Overlay, Leaderboard, Top Gift & Top Streak) -->
+      <section class="tab-content" id="tab-ov-top-gifter">
+        <div class="settings-grid">
+          <!-- Card 1: Gift Overlay (Gift History + Running Text) -->
+          <div class="card settings-card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <div>
+                <span>🎁 Gift Overlay</span>
+                <div class="form-hint" style="margin:2px 0 0;">Overlay gift untuk tiktok live.</div>
+              </div>
+            </div>
+            <div class="settings-form" style="gap:16px;">
+              <!-- Sub-card: Gift History -->
+              <div class="ov-subcard">
+                <div class="form-label" style="margin-bottom:8px;">Gift History</div>
+                <div class="gh-preview-stage" id="ov-gifthistory-preview"></div>
+                <div class="ov-url-row" style="margin-top:10px; margin-bottom:0;">
+                  <span style="font-weight:700; font-size:12px;">Overlay</span>
+                  <input type="text" id="ov-gifthistory-url" class="form-input" readonly>
+                  <button type="button" class="btn-sm primary" data-copy-input="ov-gifthistory-url">📋 Salin</button>
+                  <button type="button" class="btn-sm" id="btn-gh-customize">⚙️ Customize</button>
+                </div>
+                <div id="gh-customize-panel" class="ov-customize-drawer" style="display:none;">
+                  <div class="form-row-2">
+                    <div>
+                      <label class="form-label" for="gh-max-items">Maksimal Baris (1-20)</label>
+                      <input type="number" id="gh-max-items" class="form-input" min="1" max="20" value="5">
+                    </div>
+                    <div>
+                      <label class="form-label" for="gh-font-size">Ukuran Font (px)</label>
+                      <input type="number" id="gh-font-size" class="form-input" min="10" max="48" value="16">
+                    </div>
+                  </div>
+                  <div class="form-row-3">
+                    <div>
+                      <label class="form-label" for="gh-text-color">Warna Teks</label>
+                      <input type="color" id="gh-text-color" class="form-input" value="#ffffff" style="height:38px; padding:2px;">
+                    </div>
+                    <div>
+                      <label class="form-label" for="gh-coin-color">Warna Koin</label>
+                      <input type="color" id="gh-coin-color" class="form-input" value="#facc15" style="height:38px; padding:2px;">
+                    </div>
+                    <div>
+                      <label class="form-label" for="gh-bg-opacity">Opasitas Kartu (<span id="gh-bg-opacity-val">60%</span>)</label>
+                      <input type="range" id="gh-bg-opacity" min="0" max="100" step="5" value="60" style="width:100%; accent-color:#3b82f6; margin-top:8px;">
+                    </div>
+                  </div>
+                  <div class="form-row-3">
+                    <label class="checkbox-label"><input type="checkbox" id="gh-show-avatar" checked> Tampilkan Avatar</label>
+                    <label class="checkbox-label"><input type="checkbox" id="gh-show-gift-img" checked> Tampilkan Gambar Gift</label>
+                    <label class="checkbox-label"><input type="checkbox" id="gh-show-coins" checked> Tampilkan Koin</label>
+                  </div>
+                  <div class="input-row">
+                    <button type="button" class="btn-sm danger" id="btn-gh-style-reset">🔄 Reset</button>
+                    <button type="button" class="btn-primary" id="btn-gh-style-save">💾 Simpan</button>
+                    <button type="button" class="btn-sm" id="btn-gh-test">✨ Test Gift</button>
+                    <button type="button" class="btn-sm danger" id="btn-gh-clear">🗑️ Hapus Riwayat</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Sub-card: Top Gifter | Running Text -->
+              <div class="ov-subcard">
+                <div class="form-label" style="margin-bottom:8px;">Top Gifter | Running Text</div>
+                <div class="rt-preview-stage" id="ov-running-gifter-preview"></div>
+                <div class="ov-url-row" style="margin-top:10px; margin-bottom:0;">
+                  <span style="font-weight:700; font-size:12px;">Overlay</span>
+                  <input type="text" id="ov-running-gifter-url" class="form-input" readonly>
+                  <button type="button" class="btn-sm primary" data-copy-input="ov-running-gifter-url">📋 Salin</button>
+                  <button type="button" class="btn-sm" id="btn-rt-customize">⚙️ Customize</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Top Gifter Leaderboard — Pasang Overlay & Sumber Data -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <div>
+                <span>👑 Top Gifter Leaderboard</span>
+                <div class="form-hint" style="margin:2px 0 0;">Tampilkan peringkat 10 penonton berdasarkan jumlah koin yang diberikan saat live berlangsung</div>
+              </div>
+            </div>
+            <div class="settings-form" style="gap:14px;">
+              <div>
+                <div class="form-label" style="font-size:14px; font-weight:800;">Pasang Overlay di OBS / TikTok Live Studio</div>
+                <div class="ov-url-row" style="margin-top:8px; margin-bottom:0;">
+                  <span style="font-weight:700; font-size:12px;">Overlay</span>
+                  <input type="text" id="ov-leaderboard-url" class="form-input" readonly>
+                  <button type="button" class="btn-sm primary" data-copy-input="ov-leaderboard-url">📋 Salin</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="form-label" style="font-size:14px; font-weight:800; margin-bottom:2px;">Sumber Data</div>
+                <div class="form-hint" style="margin:0 0 10px;">Pilih sumber data untuk menampilkan peringkat</div>
+                <div class="tg-source-list">
+                  <label class="tg-source-option">
+                    <input type="radio" name="tg-data-source" value="realtime" checked>
+                    <div>
+                      <div class="tg-source-title">Realtime</div>
+                      <div class="tg-source-sub">Realtime data dari live sekarang</div>
+                    </div>
+                  </label>
+                  <label class="tg-source-option">
+                    <input type="radio" name="tg-data-source" value="7d">
+                    <div>
+                      <div class="tg-source-title">7 Hari Terakhir</div>
+                      <div class="tg-source-sub">Menampilkan data selama 7 hari terakhir</div>
+                    </div>
+                  </label>
+                  <label class="tg-source-option">
+                    <input type="radio" name="tg-data-source" value="14d">
+                    <div>
+                      <div class="tg-source-title">14 Hari Terakhir</div>
+                      <div class="tg-source-sub">Menampilkan data selama 14 hari terakhir</div>
+                    </div>
+                  </label>
+                  <label class="tg-source-option">
+                    <input type="radio" name="tg-data-source" value="30d">
+                    <div>
+                      <div class="tg-source-title">30 Hari Terakhir</div>
+                      <div class="tg-source-sub">Menampilkan data selama 30 hari terakhir</div>
+                    </div>
+                  </label>
+                  <label class="tg-source-option">
+                    <input type="radio" name="tg-data-source" value="month">
+                    <div>
+                      <div class="tg-source-title">Bulan Sekarang</div>
+                      <div class="tg-source-sub">Menampilkan data dari tanggal 1 hingga sekarang</div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Customize Overlay -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>🎨 Customize Overlay</span>
+            </div>
+            <div class="settings-form">
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="tg-font-family">Pilih Font</label>
+                  <select id="tg-font-family" class="form-input">
+                    <option value="Roboto">Roboto (Default)</option>
+                    <option value="Inter">Inter</option>
+                    <option value="Poppins">Poppins</option>
+                    <option value="Luckiest Guy">Luckiest Guy</option>
+                    <option value="Fredoka">Fredoka</option>
+                    <option value="Space Grotesk">Space Grotesk</option>
+                    <option value="Orbitron">Orbitron</option>
+                    <option value="JetBrains Mono">JetBrains Mono</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="tg-font-size">Ukuran Font (default: 16)</label>
+                  <input type="number" id="tg-font-size" class="form-input" min="10" max="72" value="16">
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="tg-line-gap">Jarak Baris (default: 15)</label>
+                  <input type="number" id="tg-line-gap" class="form-input" min="0" max="100" value="15">
+                </div>
+                <div>
+                  <label class="form-label" for="tg-letter-spacing">Jarak Karakter (default: 1)</label>
+                  <input type="number" id="tg-letter-spacing" class="form-input" min="-2" max="20" value="1">
+                </div>
+              </div>
+
+              <div class="form-row-3">
+                <div>
+                  <label class="form-label" for="tg-username-color">Warna Font Username</label>
+                  <input type="color" id="tg-username-color" class="form-input" value="#38bdf8" style="height:38px; padding:2px;">
+                </div>
+                <div>
+                  <label class="form-label" for="tg-point-color">Warna Font Point</label>
+                  <input type="color" id="tg-point-color" class="form-input" value="#e2e8f0" style="height:38px; padding:2px;">
+                </div>
+                <div>
+                  <label class="form-label" for="tg-rank-color">Warna Font Rank</label>
+                  <input type="color" id="tg-rank-color" class="form-input" value="#e2e8f0" style="height:38px; padding:2px;">
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <label class="checkbox-label"><input type="checkbox" id="tg-align-right"> Rata Kanan</label>
+                <label class="checkbox-label"><input type="checkbox" id="tg-show-rank" checked> Tampilkan Rank</label>
+                <label class="checkbox-label"><input type="checkbox" id="tg-show-crown" checked> Tampilkan Crown</label>
+                <label class="checkbox-label"><input type="checkbox" id="tg-show-trophy" checked> Tampilkan Trophy</label>
+                <label class="checkbox-label"><input type="checkbox" id="tg-show-coin" checked> Tampilkan Simbol Koin</label>
+                <label class="checkbox-label"><input type="checkbox" id="tg-animate-coin" checked> Animasi Koin</label>
+              </div>
+
+              <div class="input-row">
+                <button type="button" class="btn-sm danger" id="btn-tg-style-reset">🔄 Reset</button>
+                <button type="button" class="btn-primary" id="btn-tg-style-save">💾 Simpan</button>
+                <button type="button" class="btn-sm" id="btn-tg-test">✨ Test</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Preview -->
+          <div class="card settings-card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <span>👁️ Preview <span class="form-hint" style="display:inline; margin-left:6px;">(Bagian ini hanya berfungsi sebagai preview)</span></span>
+              <button type="button" class="btn-sm danger" id="btn-ov-tg-reset">🔄 Reset Leaderboard</button>
+            </div>
+            <div class="settings-form">
+              <div class="ov-preview-stage" id="ov-tg-preview" style="align-items:flex-start; justify-content:flex-start; min-height:260px;"></div>
+            </div>
+          </div>
+
+          <!-- Card 5: Top Gift -->
+          <div class="card settings-card">
+            <div class="card-header"><span>💎 Top Gift</span></div>
+            <div class="settings-form">
+              <p class="form-hint">Gift dengan nilai koin satuan tertinggi sepanjang sesi live ini. Widget sembunyi sampai gift pertama masuk.</p>
+              <div class="ov-preview-stage" id="ov-topgift-preview">
+                <div class="ov-outline-txt" style="font-size:18px; color:#fff;">TOP GIFT</div>
+                <div style="font-size:44px; margin:6px 0;">🎁</div>
+                <div class="ov-outline-txt" style="font-size:15px; color:#e2e8f0;" id="ov-topgift-user">👤 CONTOH PENONTON</div>
+                <div class="ov-outline-txt" style="font-size:24px; color:#facc15; margin-top:4px;" id="ov-topgift-val">34.999C</div>
+              </div>
+              <div class="ov-url-row">
+                <span style="font-weight:700; font-size:12px;">Overlay</span>
+                <input type="text" id="ov-topgift-url" class="form-input" readonly>
+                <button type="button" class="btn-sm primary" data-copy-input="ov-topgift-url">📋 Salin</button>
+              </div>
+              <div class="input-row">
+                <button type="button" class="btn-sm" data-open-tab="widgets">⚙️ Customize</button>
+                <button type="button" class="btn-sm" id="btn-ov-test-topgift">👁️ Test 30 detik</button>
+                <button type="button" class="btn-sm danger" id="btn-ov-reset-topgift">🔄 Reset rekor</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 6: Top Streak -->
+          <div class="card settings-card">
+            <div class="card-header"><span>🔥 Top Streak</span></div>
+            <div class="settings-form">
+              <p class="form-hint">Combo terpanjang dalam satu rentetan sepanjang sesi live ini. Widget sembunyi sampai combo pertama selesai.</p>
+              <div class="ov-preview-stage" id="ov-topstreak-preview">
+                <div class="ov-outline-txt" style="font-size:18px; color:#fff;">TOP STREAK</div>
+                <div style="font-size:44px; margin:6px 0;">🔥</div>
+                <div class="ov-outline-txt" style="font-size:15px; color:#e2e8f0;" id="ov-topstreak-user">👤 CONTOH PENONTON</div>
+                <div class="ov-outline-txt" style="font-size:24px; color:#facc15; margin-top:4px;" id="ov-topstreak-val">50X</div>
+              </div>
+              <div class="ov-url-row">
+                <span style="font-weight:700; font-size:12px;">Overlay</span>
+                <input type="text" id="ov-topstreak-url" class="form-input" readonly>
+                <button type="button" class="btn-sm primary" data-copy-input="ov-topstreak-url">📋 Salin</button>
+              </div>
+              <div class="input-row">
+                <button type="button" class="btn-sm" data-open-tab="widgets">⚙️ Customize</button>
+                <button type="button" class="btn-sm" id="btn-ov-test-topstreak">👁️ Test 30 detik</button>
+                <button type="button" class="btn-sm danger" id="btn-ov-reset-topstreak">🔄 Reset rekor</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAYS TAB 4: Goals -->
+      <section class="tab-content" id="tab-ov-goals">
+        <div class="settings-grid">
+          <div class="card settings-card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <span>🎯 Stream Goals Overlay (Coins, Likes, Followers, Donasi &amp; Custom)</span>
+              <span class="badge-pill" id="ov-goal-badge">COINS</span>
+            </div>
+            <div class="settings-form">
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="ov-goal-type">Pilih Tipe Goal</label>
+                  <select id="ov-goal-type" class="form-input">
+                    <option value="coins">💎 Target Koin Gift</option>
+                    <option value="likes">❤️ Target Like</option>
+                    <option value="followers">👤 Target Follower Baru</option>
+                    <option value="donations">💸 Target Donasi (Rp)</option>
+                    <option value="shares">🔄 Target Share Live</option>
+                    <option value="subscribers">⭐ Target Subscriber</option>
+                    <option value="custom_1">🎯 Custom Goal 1</option>
+                    <option value="custom_2">🔥 Custom Goal 2</option>
+                    <option value="custom_3">👑 Custom Goal 3</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="ov-goal-url">URL Browser Source Goal</label>
+                  <div class="ov-url-row" style="margin-bottom:0;">
+                    <input type="text" id="ov-goal-url" class="form-input" readonly>
+                    <button type="button" class="btn-sm primary" data-copy-input="ov-goal-url">📋 Salin</button>
+                  </div>
+                </div>
+              </div>
+              <div class="ov-preview-stage" id="ov-goal-preview" style="min-height:110px;"></div>
+              <div class="input-row">
+                <button type="button" class="btn-primary" data-open-tab="widgets">⚙️ Atur Target &amp; Auto-Scale di Stream Widgets</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAYS TAB 5: Gallery Gift (IndoFinity Style) -->
+      <section class="tab-content" id="tab-ov-gift-gallery">
+        <div class="settings-grid">
+          <!-- Card 1: Customize Overlay -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>🏛️ Gallery Gift — Customize Overlay</span>
+            </div>
+            <div class="settings-form">
+              <p class="form-hint">Gallery Gift memungkinkan Anda memilih dan menambahkan gift favorit Anda ke dalam overlay stream. Setiap gift dapat diberi judul khusus serta target goal sesuai pilihan Anda.</p>
+
+              <label class="form-label" for="gg-font-family">Pilih Font</label>
+              <select id="gg-font-family" class="form-input">
+                <option value="Luckiest Guy">Luckiest Guy</option>
+                <option value="Bangers">Bangers</option>
+                <option value="Fredoka">Fredoka</option>
+                <option value="Poppins">Poppins</option>
+                <option value="Inter">Inter</option>
+                <option value="Orbitron">Orbitron</option>
+                <option value="Space Grotesk">Space Grotesk</option>
+                <option value="JetBrains Mono">JetBrains Mono</option>
+              </select>
+
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="gg-font-size">Ukuran Font (default: 28)</label>
+                  <input type="number" id="gg-font-size" class="form-input" value="28" min="10" max="72">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-gift-size">Ukuran Gambar Gift (px, default: 72)</label>
+                  <input type="number" id="gg-gift-size" class="form-input" value="72" min="24" max="160">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-line-gap">Jarak Antar Baris / Vertikal (px)</label>
+                  <input type="number" id="gg-line-gap" class="form-input" value="12" min="0" max="150">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-col-gap">Jarak Antar Kolom / Horizontal (px)</label>
+                  <input type="number" id="gg-col-gap" class="form-input" value="12" min="0" max="150">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-letter-spacing">Jarak Karakter (default: 1)</label>
+                  <input type="number" id="gg-letter-spacing" class="form-input" value="1" min="-2" max="20">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-title-offset">Jarak Vertikal Judul (default: 100)</label>
+                  <input type="number" id="gg-title-offset" class="form-input" value="100" min="-50" max="200">
+                </div>
+                <div>
+                  <label class="form-label" for="gg-counter-offset">Jarak Vertikal Counter (default: 130)</label>
+                  <input type="number" id="gg-counter-offset" class="form-input" value="130" min="-50" max="250">
+                </div>
+                <div class="input-row" style="align-self:end;">
+                  <div style="flex:1;">
+                    <label class="form-label" for="gg-title-color">Warna Judul</label>
+                    <input type="color" id="gg-title-color" class="form-input" value="#ffffff" style="height:38px; padding:2px;">
+                  </div>
+                  <div style="flex:1;">
+                    <label class="form-label" for="gg-counter-color">Warna Counter</label>
+                    <input type="color" id="gg-counter-color" class="form-input" value="#facc15" style="height:38px; padding:2px;">
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <label class="checkbox-label"><input type="checkbox" id="gg-show-gift" checked> Tampilkan Gift</label>
+                <label class="checkbox-label"><input type="checkbox" id="gg-show-counter" checked> Tampilkan Score / Counter Goal</label>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label class="form-label" for="gg-layout-mode">Tata Letak Overlay</label>
+                  <select id="gg-layout-mode" class="form-input">
+                    <option value="grid">Grid (Custom Kolom &amp; Baris)</option>
+                    <option value="horizontal">Horizontal (1 Baris Menyamping)</option>
+                    <option value="vertical">Vertical (1 Kolom ke Bawah)</option>
+                  </select>
+                </div>
+                <div class="input-row">
+                  <div style="flex:1;">
+                    <label class="form-label" for="gg-columns">Jumlah Kolom</label>
+                    <input type="number" id="gg-columns" class="form-input" value="2" min="1" max="10">
+                  </div>
+                  <div style="flex:1;">
+                    <label class="form-label" for="gg-rows">Maks Baris (0=Auto)</label>
+                    <input type="number" id="gg-rows" class="form-input" value="0" min="0" max="10">
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label" for="gg-gift-opacity">Transparansi Gift (<span id="gg-opacity-val">90%</span>, default: 90%)</label>
+                <input type="range" id="gg-gift-opacity" min="10" max="100" value="90" style="width:100%;">
+              </div>
+
+              <div class="input-row">
+                <button type="button" class="btn-sm danger" id="btn-gg-style-reset">🔄 Reset</button>
+                <button type="button" class="btn-primary" id="btn-gg-style-save">💾 Simpan</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Pasang Overlay & Live Preview -->
+          <div class="card settings-card">
+            <div class="card-header">
+              <span>📺 Pasang Overlay di OBS / TikTok Live Studio</span>
+            </div>
+            <div class="settings-form">
+              <div class="ov-url-row">
+                <span style="font-weight:700; font-size:12px;">Overlay</span>
+                <input type="text" id="gg-overlay-url" class="form-input" readonly>
+                <button type="button" class="btn-sm primary" data-copy-input="gg-overlay-url">📋 Salin</button>
+              </div>
+
+              <label class="form-label">Preview <span class="form-hint" style="display:inline; margin-left:4px;">(Bagian ini hanya berfungsi sebagai preview)</span></label>
+              <div class="ov-preview-stage" id="gg-live-preview" style="min-height: 360px;"></div>
+            </div>
+          </div>
+
+          <!-- Card 3: Gallery Items Manager -->
+          <div class="card settings-card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <span>🎁 Gallery</span>
+              <div class="card-actions">
+                <button type="button" class="btn-sm primary" id="btn-gg-add-gift">+ Tambah Gift</button>
+                <button type="button" class="btn-sm" id="btn-gg-sync-preset">🔄 Impor dari Preset Aktif</button>
+                <button type="button" class="btn-sm danger" id="btn-gg-reset-counts">🔄 Reset Semua Nilai</button>
+              </div>
+            </div>
+            <div class="settings-form">
+              <p class="form-hint" id="gg-preset-info">ℹ️ Anda dapat mengatur gift yang ingin ditampilkan di overlay ini. Setiap gift masuk dari live otomatis menambah counter.</p>
+              <div id="gg-items-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -2122,7 +2742,7 @@
   </div>
 
   <!-- MODAL 4: Centralized Gift Picker -->
-  <div class="modal-backdrop" id="modal-gift-picker" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-gift-picker-title">
+  <div class="modal-backdrop" id="modal-gift-picker" style="display:none; z-index:1100;" role="dialog" aria-modal="true" aria-labelledby="modal-gift-picker-title">
     <div class="modal-card modal-card-lg">
       <div class="modal-header">
         <span id="modal-gift-picker-title">🎁 Pilih TikTok Gift</span>
@@ -2217,7 +2837,7 @@
         <div class="app-info-grid">
           <div class="info-item">
             <span class="info-label">Versi Terpasang</span>
-            <span class="info-val" id="modal-update-current-ver">v1.7.5</span>
+            <span class="info-val" id="modal-update-current-ver">v1.7.7</span>
           </div>
           <div class="info-item">
             <span class="info-label">Rilis GitHub Terbaru</span>
@@ -2273,6 +2893,227 @@
       <div class="modal-body">
         <input type="text" id="cmd-palette-input" class="form-input" placeholder="Ketik nama efek game, reusable action, suara soundboard, tab, atau perintah cepat..." autocomplete="off">
         <div class="loyalty-list" id="cmd-palette-results" style="max-height: 380px; margin-top: 10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 9: Add / Edit Gallery Gift Item -->
+  <div class="modal-backdrop" id="modal-gg-item" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-gg-item-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="modal-gg-item-title">🎁 Tambah Gift</span>
+        <button type="button" class="btn-close-modal" data-close="modal-gg-item" aria-label="Tutup">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="gg-modal-title-input">Masukkan Judul</label>
+        <input type="text" id="gg-modal-title-input" class="form-input" placeholder="Masukkan Judul ...">
+
+        <label class="form-label" for="btn-gg-modal-pick-gift">Pilih Gift</label>
+        <button type="button" id="btn-gg-modal-pick-gift" class="gift-picker-btn" style="width:100%; justify-content:space-between; margin-bottom:12px; padding:8px 12px;">
+          <span style="display:flex; align-items:center; gap:10px;">
+            <span id="gg-modal-gift-img" style="width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; font-size:20px;">🎁</span>
+            <span id="gg-modal-gift-name" style="font-weight:700;">Pilih Gift</span>
+            <span class="form-hint" id="gg-modal-gift-coins" style="margin:0;"></span>
+          </span>
+          <span class="gift-picker-caret">▾</span>
+        </button>
+
+        <label class="form-label" for="gg-modal-target-input">Masukkan Target Goal</label>
+        <input type="number" id="gg-modal-target-input" class="form-input" value="50" min="1">
+
+        <label class="form-label" for="gg-modal-on-complete">Pilih Ketika Target Tercapai</label>
+        <select id="gg-modal-on-complete" class="form-input">
+          <option value="keep">Keep Goal Unchanged</option>
+          <option value="reset">Reset Goal</option>
+          <option value="add_target">Increase Goal</option>
+          <option value="double">Double Goal</option>
+          <option value="hide">Hide Goal</option>
+        </select>
+
+        <div class="mini-game-box" style="margin-top:8px;">
+          <label class="form-label" style="margin-bottom:4px;">Pilih Interaksi (Hubungkan Efek Game / Action)</label>
+          <select id="gg-modal-effect-select" class="form-input" style="margin-bottom:6px;">
+            <option value="">-- Tanpa Efek Game --</option>
+          </select>
+          <select id="gg-modal-action-select" class="form-input" style="margin-bottom:6px;">
+            <option value="">-- Tanpa Multi-Step Action --</option>
+          </select>
+          <select id="gg-modal-trigger-mode" class="form-input" style="margin-bottom:0;">
+            <option value="on_complete">🎯 Picu Interaksi Saat Target Tercapai</option>
+            <option value="every_gift">⚡ Picu Interaksi Setiap Gift Masuk</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-sm" data-close="modal-gg-item">Batal</button>
+        <button type="button" class="btn-primary" id="btn-gg-modal-save">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 10: Customize Running Text Overlay -->
+  <div class="modal-backdrop" id="modal-rt-customize" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-rt-customize-title">
+    <div class="modal-card modal-card-lg" style="max-width:520px;">
+      <div class="modal-header">
+        <span id="modal-rt-customize-title">Customize Overlay</span>
+        <button type="button" class="btn-close-modal" data-close="modal-rt-customize" aria-label="Tutup">✕</button>
+      </div>
+      <div class="modal-body" style="gap:12px;">
+        <div>
+          <label class="form-label" style="margin-bottom:6px;">Pratinjau</label>
+          <div class="rt-preview-stage" id="rt-modal-preview"></div>
+          <div class="rt-preview-meta" id="rt-preview-meta">≈100 px/detik · strip 0px · 0.0 dtk/siklus · 2 salinan</div>
+        </div>
+
+        <div class="rt-seg-tabs" role="tablist">
+          <button type="button" class="rt-seg-tab active" data-rt-tab="motion">Gerak</button>
+          <button type="button" class="rt-seg-tab" data-rt-tab="bar">Tampilan Bar</button>
+          <button type="button" class="rt-seg-tab" data-rt-tab="text">Teks</button>
+          <button type="button" class="rt-seg-tab" data-rt-tab="content">Isi &amp; Pemisah</button>
+        </div>
+
+        <!-- Tab 1: Gerak -->
+        <div class="rt-seg-pane" id="rt-pane-motion">
+          <div style="margin-bottom:12px;">
+            <label class="form-label" for="rt-speed-px">Kecepatan <span class="form-hint" style="display:inline;">(default: 100 px/dtk)</span></label>
+            <div class="rt-slider-row">
+              <input type="range" id="rt-speed-px-range" min="20" max="400" step="5" value="100">
+              <input type="number" id="rt-speed-px" class="form-input" min="20" max="400" value="100" style="width:86px; text-align:center; margin-bottom:0;">
+            </div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label class="form-label" for="rt-repeat-gap">Jarak Antar Pengulangan <span class="form-hint" style="display:inline;">(default: 80px)</span></label>
+            <div class="rt-slider-row">
+              <input type="range" id="rt-repeat-gap-range" min="0" max="300" step="5" value="80">
+              <input type="number" id="rt-repeat-gap" class="form-input" min="0" max="300" value="80" style="width:86px; text-align:center; margin-bottom:0;">
+            </div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label class="form-label" for="rt-direction">Arah Jalan</label>
+            <select id="rt-direction" class="form-input" style="margin-bottom:0;">
+              <option value="left">Ke kiri</option>
+              <option value="right">Ke kanan</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="rt-short-behavior">Kalau Teks Lebih Pendek dari Layar</label>
+            <select id="rt-short-behavior" class="form-input" style="margin-bottom:0;">
+              <option value="scroll">Tetap jalan</option>
+              <option value="static_center">Diam di tengah</option>
+              <option value="static_left">Diam di kiri</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Tab 2: Tampilan Bar -->
+        <div class="rt-seg-pane" id="rt-pane-bar" style="display:none;">
+          <div class="form-row-2" style="margin-bottom:12px;">
+            <div>
+              <label class="form-label" for="rt-bg-color">Warna Latar Bar</label>
+              <input type="color" id="rt-bg-color" class="form-input" value="#5f9ea0" style="height:38px; padding:2px; margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-bg-opacity">Opasitas Latar (<span id="rt-bg-opacity-val">100%</span>)</label>
+              <input type="range" id="rt-bg-opacity" min="0" max="100" step="5" value="100" style="width:100%; accent-color:#f8fafc; margin-top:10px;">
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="form-label" for="rt-padding-y">Padding Vertikal (px)</label>
+              <input type="number" id="rt-padding-y" class="form-input" min="0" max="60" value="10" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-border-radius">Radius Sudut (px)</label>
+              <input type="number" id="rt-border-radius" class="form-input" min="0" max="40" value="0" style="margin-bottom:0;">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Teks -->
+        <div class="rt-seg-pane" id="rt-pane-text" style="display:none;">
+          <div class="form-row-2" style="margin-bottom:12px;">
+            <div>
+              <label class="form-label" for="rt-font-family">Pilih Font</label>
+              <select id="rt-font-family" class="form-input" style="margin-bottom:0;">
+                <option value="Roboto">Roboto (Default)</option>
+                <option value="Inter">Inter</option>
+                <option value="Poppins">Poppins</option>
+                <option value="Luckiest Guy">Luckiest Guy</option>
+                <option value="Fredoka">Fredoka</option>
+                <option value="Space Grotesk">Space Grotesk</option>
+                <option value="Orbitron">Orbitron</option>
+                <option value="JetBrains Mono">JetBrains Mono</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="rt-text-color">Warna Teks</label>
+              <input type="color" id="rt-text-color" class="form-input" value="#ffffff" style="height:38px; padding:2px; margin-bottom:0;">
+            </div>
+          </div>
+          <div class="form-row-3">
+            <div>
+              <label class="form-label" for="rt-font-size">Ukuran Font (px)</label>
+              <input type="number" id="rt-font-size" class="form-input" min="10" max="64" value="24" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-font-weight">Ketebalan Font</label>
+              <select id="rt-font-weight" class="form-input" style="margin-bottom:0;">
+                <option value="500">Medium (500)</option>
+                <option value="600">SemiBold (600)</option>
+                <option value="700" selected>Bold (700)</option>
+                <option value="800">ExtraBold (800)</option>
+                <option value="900">Black (900)</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="rt-letter-spacing">Jarak Karakter (px)</label>
+              <input type="number" id="rt-letter-spacing" class="form-input" min="-2" max="20" value="0" style="margin-bottom:0;">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Isi & Pemisah -->
+        <div class="rt-seg-pane" id="rt-pane-content" style="display:none;">
+          <div class="form-row-2" style="margin-bottom:12px;">
+            <div>
+              <label class="form-label" for="rt-limit">Jumlah Top Gifter</label>
+              <input type="number" id="rt-limit" class="form-input" min="1" max="20" value="10" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-prefix">Teks Awal / Prefix</label>
+              <input type="text" id="rt-prefix" class="form-input" maxlength="40" placeholder="Opsional, misal: 👑 TOP GIFTER:" style="margin-bottom:0;">
+            </div>
+          </div>
+          <div class="form-row-3" style="margin-bottom:12px;">
+            <div>
+              <label class="form-label" for="rt-separator">Pemisah Antar Item</label>
+              <input type="text" id="rt-separator" class="form-input" maxlength="8" value="|" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-coin-label">Label Koin</label>
+              <input type="text" id="rt-coin-label" class="form-input" maxlength="16" value="Coin" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label class="form-label" for="rt-avatar-shape">Bentuk Avatar</label>
+              <select id="rt-avatar-shape" class="form-input" style="margin-bottom:0;">
+                <option value="rounded">Kotak Membulat</option>
+                <option value="circle">Bulat</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-3">
+            <label class="checkbox-label"><input type="checkbox" id="rt-show-rank" checked> Tampilkan Nomor Urut</label>
+            <label class="checkbox-label"><input type="checkbox" id="rt-show-avatar" checked> Tampilkan Avatar</label>
+            <label class="checkbox-label"><input type="checkbox" id="rt-show-coins" checked> Tampilkan Jumlah Koin</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn-sm danger" id="btn-rt-style-reset">🔄 Reset</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-sm" data-close="modal-rt-customize">Batal</button>
+          <button type="button" class="btn-primary" id="btn-rt-style-save">💾 Simpan</button>
+        </div>
       </div>
     </div>
   </div>

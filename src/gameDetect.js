@@ -7,7 +7,8 @@ const paths = require('./paths');
 
 // Legacy BepInEx DLL mapping
 const KNOWN_DLL_MAP = {
-  'TikTokLiveMod': 'CarJunkyard'
+  'TikTokLiveMod': 'CarJunkyard',
+  'AgivaBallPickerMod': 'BallPicker'
 };
 
 class GameDetect {
@@ -66,6 +67,7 @@ class GameDetect {
               inputMethod: manifest.inputMethod || 'sendinput',
               targetProcess: manifest.targetProcess || '',
               rconConfig: manifest.rconConfig || null,
+              httpBridge: manifest.httpBridge || null,
               description: manifest.description || '',
               modFolder: manifest.modFolder || '',
               bepinexFolder: manifest.bepinexFolder || '',

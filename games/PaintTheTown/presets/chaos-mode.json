@@ -1,0 +1,324 @@
+{
+  "id": "chaos-mode",
+  "name": "Chaos Mode (Hardcore Sabotase)",
+  "gameId": "PaintTheTown",
+  "description": "Mode chaos penuh sabotase (Gift, Share, Repost, Follow, Like) untuk Paint the Town",
+  "giftMappings": [
+    {
+      "id": "tier_1",
+      "label": "Rose -> Hapus Cat Sekitar",
+      "giftId": 5655,
+      "effectId": "unpaint_nearby",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_2",
+      "label": "TikTok -> Kaki Kena Lem / Slow (8s)",
+      "giftId": 5269,
+      "effectId": "slow_curse",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_3",
+      "label": "Heart Me -> Gacha Spin",
+      "giftId": 7934,
+      "effectId": "gacha",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_4",
+      "label": "Ice Cream Cone -> Kurangi Tangki Cat (-10%)",
+      "giftId": 5827,
+      "effectId": "empty_paint_tank",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_5",
+      "label": "GG -> Pajak Kota (-300 Koin)",
+      "giftId": 6064,
+      "effectId": "tax_coins",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_6",
+      "label": "Finger Heart -> Auto Jump (8s)",
+      "giftId": 5487,
+      "effectId": "auto_jump",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_7",
+      "label": "Rosa -> Paksa Kuas Kecil (12s)",
+      "giftId": 8913,
+      "effectId": "downgrade_to_brush",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_8",
+      "label": "Perfume -> Pulang ke Titik Awal",
+      "giftId": 5658,
+      "effectId": "teleport_home",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_9",
+      "label": "Doughnut -> Layar Gelap / Mati Lampu (4s)",
+      "giftId": 5879,
+      "effectId": "screen_blackout",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_10",
+      "label": "Paper Crane -> Kamera Mabuk Cat (6s)",
+      "giftId": 5659,
+      "effectId": "dizzy_camera",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_11",
+      "label": "Confetti -> Reset 1 Distrik Jadi Abu-Abu!",
+      "giftId": 5585,
+      "effectId": "unpaint_district",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_12",
+      "label": "Hand Heart -> Win -1 (Mundur Distrik)",
+      "giftId": 5660,
+      "effectId": "win_sub",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_13",
+      "label": "Sunglasses -> Reset Progress (Wipe Save)",
+      "giftId": 5509,
+      "effectId": "reset_progress",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_14",
+      "label": "Corgi -> Force Close",
+      "giftId": 6267,
+      "effectId": "force_close",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "coin_1",
+      "minCoins": 1,
+      "maxCoins": 9,
+      "effectId": "unpaint_nearby",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_2",
+      "minCoins": 10,
+      "maxCoins": 29,
+      "effectId": "downgrade_to_brush",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_3",
+      "minCoins": 30,
+      "maxCoins": 99,
+      "effectId": "super_launch",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_4",
+      "minCoins": 100,
+      "maxCoins": 999999,
+      "effectId": "unpaint_district",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "follow",
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "unpaint_nearby",
+      "enabled": true
+    },
+    {
+      "eventType": "repost",
+      "effectId": "downgrade_to_brush",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "gacha",
+      "enabled": true
+    },
+    "member": {
+      "effectId": "tax_coins",
+      "enabled": false
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 100,
+          "effectId": "unpaint_nearby",
+          "enabled": true
+        },
+        {
+          "count": 500,
+          "effectId": "unpaint_district",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [],
+  "donationTiers": [
+    {
+      "label": "Donasi Rp 5.000+",
+      "minAmount": 5000,
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 10.000+",
+      "minAmount": 10000,
+      "effectId": "downgrade_to_brush",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 25.000+",
+      "minAmount": 25000,
+      "effectId": "unpaint_district",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 50.000+",
+      "minAmount": 50000,
+      "effectId": "reset_progress",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 100.000+",
+      "minAmount": 100000,
+      "effectId": "force_close",
+      "enabled": true
+    }
+  ]
+}

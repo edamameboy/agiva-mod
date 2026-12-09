@@ -53,6 +53,7 @@ function resolveSafeCreatorTarget(method, rawSubPath, rawSearch = '') {
       p === '/api/widgets' ||
       p === '/api/spotify' ||
       p === '/api/config' ||
+      p === '/api/gifts' ||
       p === '/api/status' ||
       p === '/api/remote/deck' ||
       p === '/favicon.ico';
@@ -153,7 +154,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
             creatorId: slug,
             connectedAt: currentEntry?.connectedAt || Date.now(),
             lastSeenAt: Date.now(),
-            appVersion: String(msg.appVersion || '1.7.5'),
+            appVersion: String(msg.appVersion || '1.7.7'),
             lastState: msg.initialState || currentEntry?.lastState || null,
             viewers: existingViewers,
             pendingHttp: currentEntry?.pendingHttp || new Map()

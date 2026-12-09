@@ -16,12 +16,32 @@ function resolveOverlayUrl(u) {
 }
 
 const urlParams = new URLSearchParams(window.location.search);
-const rawWidgetParam = (urlParams.get('widget') || '').toLowerCase(); // '' | 'timer' | 'wheel' | 'goal' | 'counter' | 'winlose' | 'leaderboard' | 'poll' | 'giveaway' | 'all' | 'hud'
-const activeWidget = rawWidgetParam === 'winlose' ? 'counter' : rawWidgetParam;
+const rawWidgetParam = (urlParams.get('widget') || '').toLowerCase(); // '' | 'timer' | 'wheel' | 'goal' | 'counter' | 'winlose' | 'leaderboard' | 'gifthistory' | 'topgifterticker' | 'poll' | 'giveaway' | 'all' | 'hud' | 'giftgallery' | 'likeathon' | 'likeleaderboard' | 'likes'
+const activeWidget = rawWidgetParam === 'winlose'
+  ? 'counter'
+  : (rawWidgetParam === 'gallery'
+      ? 'giftgallery'
+      : ((rawWidgetParam === 'likeleaderboard' || rawWidgetParam === 'likes')
+          ? 'likeathon'
+          : ((rawWidgetParam === 'topgifter' || rawWidgetParam === 'gifters')
+              ? 'leaderboard'
+              : (rawWidgetParam === 'gift-history'
+                  ? 'gifthistory'
+                  : ((rawWidgetParam === 'runninggifter' || rawWidgetParam === 'runningtext' || rawWidgetParam === 'topgifter-running')
+                      ? 'topgifterticker'
+                      : rawWidgetParam)))));
 const activeScreen = Number(urlParams.get('screen') || 1);
 const goalTypeParam = (urlParams.get('type') || 'coins').toLowerCase();
 const lastTypeParam = (urlParams.get('type') || 'follower').toLowerCase();
 const muteAudioParam = urlParams.get('mute') === '1';
+const galleryColsOverride = urlParams.has('cols') ? Math.max(1, Math.min(10, Number(urlParams.get('cols')))) : 0;
+const galleryRowsOverride = urlParams.has('rows') ? Math.max(0, Math.min(10, Number(urlParams.get('rows')))) : -1;
+const galleryLayoutOverride = ['grid', 'horizontal', 'vertical'].includes((urlParams.get('layout') || '').toLowerCase())
+  ? urlParams.get('layout').toLowerCase()
+  : '';
+const galleryLimitParam = Math.max(0, Number(urlParams.get('limit') || 0));
+const galleryShowCoinsParam = urlParams.get('coins') !== '0';
+const galleryTitleParam = urlParams.get('title') || '🎁 GIFT GALLERY — KIRIM GIFT UNTUK AKSI!';
 
 const alertQueue = [];
 const MAX_VISIBLE = 4;
@@ -36,6 +56,11 @@ let currentFollowers = 0;
 let overlayChatFeed = [];
 let overlayGiftFeed = [];
 let sliderMappings = [];
+let galleryGiftsMap = new Map();
+let galleryEffectsMap = {};
+let galleryPageIdx = 0;
+let galleryPageTimer = null;
+let galleryLastTriggered = new Map(); // giftId -> { user, repeatCount, expiresAt }
 let activePointsDrop = null;
 let masterPausedState = false;
 let spotifyState = null;
@@ -373,23 +398,94 @@ function renderActiveWidget() {
     `;
     drawWheelCanvas(w.segments || []);
   } else if (activeWidget === 'leaderboard') {
-    const lb = widgetsState.leaderboard || { topGifters: [], topLikers: [] };
-    const gifters = (lb.topGifters || []).slice(0, 5);
-    widgetStage.innerHTML = `
-      <div class="w-card" style="min-width: 340px;">
-        <div class="w-title">👑 TOP GIFTER LIVE</div>
-        <div class="w-list">
-          ${gifters.length === 0
-            ? '<div class="w-list-item" style="justify-content:center;color:#64748b;">Belum ada gifter</div>'
-            : gifters.map((g, i) => `
-              <div class="w-list-item">
-                <span>#${i + 1} ${esc(g.user)}</span>
-                <span style="color:#facc15;">${g.coins} 💎</span>
-              </div>
-            `).join('')}
+    const tg = widgetsState.topGifter || {};
+    const s = Object.assign({
+      fontFamily: 'Roboto',
+      fontSize: 16,
+      lineGap: 15,
+      letterSpacing: 1,
+      usernameColor: '#38bdf8',
+      pointColor: '#e2e8f0',
+      rankColor: '#e2e8f0',
+      alignRight: false,
+      showRank: true,
+      showCrown: true,
+      showTrophy: true,
+      showCoin: true,
+      animateCoin: true,
+    }, tg.style || {});
+
+    const fontName = String(s.fontFamily || 'Roboto');
+    let tgFontLink = document.getElementById('agiva-tg-font');
+    if (!tgFontLink) {
+      tgFontLink = document.createElement('link');
+      tgFontLink.id = 'agiva-tg-font';
+      tgFontLink.rel = 'stylesheet';
+      document.head.appendChild(tgFontLink);
+    }
+    const fontHref = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName)}:wght@600;700;800;900&display=swap`;
+    if (tgFontLink.getAttribute('href') !== fontHref) {
+      tgFontLink.setAttribute('href', fontHref);
+    }
+
+    const lb = widgetsState.leaderboard || { topGifters: [] };
+    const list = (Array.isArray(lb) ? lb : (lb.topGifters || [])).slice(0, 10);
+    if (list.length === 0) {
+      widgetStage.innerHTML = '';
+      return;
+    }
+
+    const crownSvg = `<svg class="w-lk-crown" viewBox="0 0 36 26" fill="none"><path d="M3 20L1.5 6.5L10.5 13L18 3L25.5 13L34.5 6.5L33 20H3Z" fill="#facc15" stroke="#111827" stroke-width="2" stroke-linejoin="round"/><rect x="3" y="20" width="30" height="3.5" rx="1.5" fill="#eab308" stroke="#111827" stroke-width="1.5"/><text x="18" y="17.2" text-anchor="middle" fill="#ffffff" stroke="#111827" stroke-width="0.6" font-size="10.5" font-weight="900" font-family="Arial,sans-serif">1</text></svg>`;
+    const fallbackAvatarSvg = `<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e5e7eb;"><circle cx="20" cy="14.5" r="6.8" fill="#b8bec7"/><path d="M6.5 37c0-7.2 6-11.5 13.5-11.5S33.5 29.8 33.5 37" fill="#b8bec7"/></svg>`;
+    const coinSvg = `<svg viewBox="0 0 24 24" width="15" height="15" style="display:block;"><circle cx="12" cy="12" r="10.5" fill="#f59e0b" stroke="#fbbf24" stroke-width="1.2"/><circle cx="12" cy="12" r="7.5" fill="#d97706" stroke="#fde68a" stroke-width="0.9"/><path d="M9 14.5V10.5L10.8 12L12 9.5L13.2 12L15 10.5V14.5H9Z" fill="#fef3c7"/></svg>`;
+    const buildWreathSvg = (strokeColor) => `<svg viewBox="0 0 36 32" fill="none"><path d="M11 26.5C5.5 22.5 4 14.5 7 6.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M9.5 23.5L5.2 22.2M7.8 19.2L3.8 17.5M7.4 14.5L4 12.2M8.8 10L6 7.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M25 26.5C30.5 22.5 32 14.5 29 6.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M26.5 23.5L30.8 22.2M28.2 19.2L32.2 17.5M28.6 14.5L32 12.2M27.2 10L30 7.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+    const fontSize = Math.max(10, Number(s.fontSize || 16));
+    const lineGap = Math.max(0, Number(s.lineGap ?? 15));
+    const letterSpacing = Number(s.letterSpacing ?? 1);
+    const pointSize = Math.max(11, fontSize - 2);
+
+    const rowsHtml = list.map((entry, idx) => {
+      const rank = idx + 1;
+      let rankHtml = '';
+      if (s.showRank !== false) {
+        if (s.showTrophy !== false && rank <= 3) {
+          const wColor = rank === 1 ? '#eab308' : (rank === 2 ? '#cbd5e1' : '#d97706');
+          rankHtml = `<div class="w-lk-rank"><div class="w-lk-wreath r${rank}">${buildWreathSvg(wColor)}<span>${rank}</span></div></div>`;
+        } else {
+          rankHtml = `<div class="w-lk-rank" style="color:${esc(s.rankColor)};font-size:${fontSize}px;">${rank}.</div>`;
+        }
+      }
+
+      const ringClass = rank <= 3 ? ` ring-${rank}` : '';
+      const crownHtml = (rank === 1 && s.showCrown !== false) ? crownSvg : '';
+      const avatarContent = entry.avatar
+        ? `<img src="${esc(entry.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">`
+        : fallbackAvatarSvg;
+      const coinHtml = s.showCoin !== false
+        ? `<span class="w-tg-coin${s.animateCoin !== false ? ' anim' : ''}">${coinSvg}</span>`
+        : '';
+
+      return `
+        <div class="w-lk-row${s.alignRight ? ' align-right' : ''}">
+          ${rankHtml}
+          <div class="w-lk-avatar-wrap">
+            ${crownHtml}
+            <div class="w-lk-avatar${ringClass}">
+              <div class="w-lk-avatar-inner">${avatarContent}</div>
+            </div>
+          </div>
+          <div class="w-lk-info">
+            <div class="w-lk-user" style="color:${esc(s.usernameColor)};font-size:${fontSize}px;letter-spacing:${letterSpacing}px;">${esc(entry.user)}</div>
+            <div class="w-lk-points" style="color:${esc(s.pointColor)};font-size:${pointSize}px;letter-spacing:${letterSpacing}px;">
+              ${coinHtml}<span>${Number(entry.coins || 0).toLocaleString('id-ID')}</span>
+            </div>
+          </div>
         </div>
-      </div>
-    `;
+      `;
+    }).join('');
+
+    widgetStage.innerHTML = `<div class="w-lk-board" style="font-family:'${esc(fontName)}',sans-serif;gap:${lineGap}px;padding-top:${s.showCrown !== false ? '14px' : '12px'};">${rowsHtml}</div>`;
   } else if (activeWidget === 'poll') {
     const p = widgetsState.poll || { question: 'Live Voting', options: [] };
     const totalVotes = (p.options || []).reduce((s, o) => s + (o.votes || 0), 0);
@@ -569,6 +665,99 @@ function renderActiveWidget() {
         <div class="w-slider-track">${chips}${chips}</div>
       </div>
     `;
+  } else if (activeWidget === 'giftgallery') {
+    const gg = widgetsState?.giftGallery || {};
+    const st = gg.style || {};
+    const fontName = st.fontFamily || 'Luckiest Guy';
+    const fontSize = Math.max(10, Number(st.fontSize) || 28);
+    const giftSize = Math.max(24, Math.min(160, Number(st.giftSize) || 72));
+    const lineGap = Math.max(0, Number(st.lineGap ?? 12));
+    const colGap = Math.max(0, Number(st.colGap ?? st.lineGap ?? 12));
+    const letterSpacing = Number(st.letterSpacing ?? 1);
+    const titleOffsetY = Number(st.titleOffsetY ?? 100);
+    const counterOffsetY = Number(st.counterOffsetY ?? 130);
+    const titleColor = st.titleColor || '#ffffff';
+    const counterColor = st.counterColor || '#facc15';
+    const showGift = st.showGiftImage !== false;
+    const showCounter = urlParams.has('counter') ? urlParams.get('counter') !== '0' : (st.showCounter !== false);
+    const layoutMode = galleryLayoutOverride || (['grid', 'horizontal', 'vertical'].includes(st.layoutMode) ? st.layoutMode : 'grid');
+    const cols = galleryColsOverride || Math.max(1, Math.min(10, Number(st.columns ?? 2) || 2));
+    const rows = galleryRowsOverride >= 0 ? galleryRowsOverride : Math.max(0, Math.min(10, Number(st.rows ?? 0) || 0));
+    const giftOpacity = Math.max(0.1, Math.min(1, (Number(st.giftOpacity ?? 90)) / 100));
+
+    // Dynamically load Google Font for Gift Gallery
+    const fontHref = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, '+')}:wght@400;700;800;900&display=swap`;
+    let ggFontEl = document.getElementById('agiva-gg-font');
+    if (!ggFontEl) {
+      ggFontEl = document.createElement('link');
+      ggFontEl.id = 'agiva-gg-font';
+      ggFontEl.rel = 'stylesheet';
+      document.head.appendChild(ggFontEl);
+    }
+    if (ggFontEl.href !== fontHref) ggFontEl.href = fontHref;
+
+    const rawItems = Array.isArray(gg.items) && gg.items.length > 0
+      ? gg.items
+      : (sliderMappings || []).filter(m => m.enabled !== false).map((m, idx) => ({
+          id: `map_${idx}`,
+          giftId: m.giftId,
+          title: m.label || `Gift #${m.giftId}`,
+          current: 0,
+          target: 50
+        }));
+
+    const now = Date.now();
+    const items = rawItems.filter(m => !m.hidden).map(m => {
+      const gInfo = galleryGiftsMap.get(String(m.giftId)) || {};
+      const trig = galleryLastTriggered.get(String(m.giftId));
+      const giftName = gInfo.name || m.giftName || `Gift #${m.giftId}`;
+      const image = gInfo.image || m.giftImage || '';
+      return {
+        giftId: String(m.giftId),
+        giftName,
+        image,
+        title: m.title || giftName,
+        current: Number(m.current) || 0,
+        target: Math.max(1, Number(m.target) || 50),
+        isTriggered: Boolean(trig && trig.expiresAt > now),
+        trig
+      };
+    });
+
+    const effectiveLimit = galleryLimitParam > 0
+      ? galleryLimitParam
+      : ((layoutMode === 'grid' && rows > 0) ? cols * rows : 0);
+    const perPage = effectiveLimit > 0 ? effectiveLimit : Math.max(1, items.length);
+    const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+    if (galleryPageIdx >= totalPages) galleryPageIdx = 0;
+    const pageItems = items.slice(galleryPageIdx * perPage, (galleryPageIdx + 1) * perPage);
+
+    // Map IndoFinity vertical offset slider (default 100 / 130) relative to gift image bottom
+    const titleMarginTop = Math.round(titleOffsetY - 108);
+    const counterMarginTop = Math.round(counterOffsetY - titleOffsetY - fontSize * 0.95);
+    const layoutClass = layoutMode === 'horizontal'
+      ? 'layout-horizontal'
+      : (layoutMode === 'vertical' ? 'layout-vertical' : '');
+
+    widgetStage.innerHTML = `
+      <div class="w-card w-gallery-card transparent-stage" style="font-family:'${esc(fontName)}', 'Inter', sans-serif;">
+        ${pageItems.length === 0
+          ? ''
+          : `<div class="w-gallery-grid ${layoutClass}" style="--gallery-cols:${cols}; --gallery-row-gap:${lineGap}px; --gallery-col-gap:${colGap}px;">
+              ${pageItems.map(it => `
+                <div class="w-gallery-item ${it.isTriggered ? 'triggered' : ''}">
+                  ${showGift ? (it.image
+                    ? `<img class="w-gallery-img" src="${esc(it.image)}" alt="${esc(it.giftName)}" style="width:${giftSize}px; height:${giftSize}px; opacity:${giftOpacity};" onerror="this.style.display='none'">`
+                    : `<div class="w-gallery-fallback-icon" style="width:${giftSize}px; height:${giftSize}px; font-size:${Math.round(giftSize * 0.65)}px; opacity:${giftOpacity};">🎁</div>`) : ''}
+                  <div class="w-gallery-title-txt" style="color:${esc(titleColor)}; font-size:${fontSize}px; letter-spacing:${letterSpacing}px; margin-top:${showGift ? titleMarginTop : 0}px;">${esc(it.title)}</div>
+                  ${showCounter ? `<div class="w-gallery-counter-txt" style="color:${esc(counterColor)}; font-size:${Math.max(12, Math.round(fontSize * 0.86))}px; letter-spacing:${letterSpacing}px; margin-top:${counterMarginTop}px;">${it.current}/${it.target}</div>` : ''}
+                  ${it.isTriggered ? `<span class="w-gallery-sender">@${esc(it.trig.user)}${it.trig.repeatCount > 1 ? ` x${it.trig.repeatCount}` : ''}</span>` : ''}
+                </div>
+              `).join('')}
+            </div>`
+        }
+      </div>
+    `;
   } else if (activeWidget === 'dock') {
     widgetStage.style.padding = '8px';
     widgetStage.innerHTML = `
@@ -610,6 +799,150 @@ function renderActiveWidget() {
         <div style="font-size:14px;color:#fb923c;font-weight:800;margin-top:4px;">${ts ? `${esc(ts.giftName)} x${ts.repeatCount} (${ts.coins} 💎)` : 'Belum ada streak'}</div>
       </div>
     `;
+  } else if (activeWidget === 'gifthistory') {
+    const st = Object.assign({
+      maxItems: 5,
+      fontSize: 16,
+      textColor: '#ffffff',
+      coinColor: '#facc15',
+      bgOpacity: 60,
+      showAvatar: true,
+      showGiftImage: true,
+      showCoins: true,
+    }, widgetsState.topGifter?.giftHistoryStyle || {});
+    const list = (widgetsState.giftHistory || []).slice(0, Math.max(1, Number(st.maxItems) || 5));
+    if (list.length === 0) {
+      widgetStage.innerHTML = '';
+      return;
+    }
+    const fallbackAvatarSvg = `<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e5e7eb;"><circle cx="20" cy="14.5" r="6.8" fill="#b8bec7"/><path d="M6.5 37c0-7.2 6-11.5 13.5-11.5S33.5 29.8 33.5 37" fill="#b8bec7"/></svg>`;
+    const bgAlpha = Math.max(0, Math.min(100, Number(st.bgOpacity ?? 60))) / 100;
+    const fSize = Math.max(10, Number(st.fontSize) || 16);
+    widgetStage.innerHTML = `<div class="w-gh-list">${list.map(item => `
+      <div class="w-gh-row" style="background:rgba(128, 134, 144, ${bgAlpha});font-size:${fSize}px;">
+        <div class="w-gh-left">
+          ${st.showAvatar !== false ? `<div class="w-gh-avatar">${item.avatar ? `<img src="${esc(item.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : fallbackAvatarSvg}</div>` : ''}
+          <div class="w-gh-info">
+            <div class="w-gh-user" style="color:${esc(st.textColor)};">${esc(item.user)}</div>
+            <div class="w-gh-sub" style="color:${esc(st.textColor)};font-size:${Math.max(12, fSize - 1)}px;">${esc(item.giftName || 'Gift')} &nbsp;${Number(item.repeatCount || 1)}x</div>
+          </div>
+        </div>
+        <div class="w-gh-right">
+          ${st.showCoins !== false ? `<div class="w-gh-coins" style="color:${esc(st.coinColor)};">${Number(item.coins || 0).toLocaleString('id-ID')} Coin</div>` : ''}
+          ${st.showGiftImage !== false ? (item.giftImage ? `<img src="${esc(item.giftImage)}" alt="" class="w-gh-gift">` : '<span class="w-gh-gift">🌹</span>') : ''}
+        </div>
+      </div>
+    `).join('')}</div>`;
+  } else if (activeWidget === 'topgifterticker') {
+    const st = Object.assign({
+      speedPxPerSec: 100,
+      repeatGap: 80,
+      direction: 'left',
+      shortBehavior: 'scroll',
+      bgColor: '#5f9ea0',
+      bgOpacity: 100,
+      paddingY: 10,
+      borderRadius: 0,
+      fontFamily: 'Roboto',
+      textColor: '#ffffff',
+      fontSize: 24,
+      fontWeight: 700,
+      letterSpacing: 0,
+      limit: 10,
+      prefix: '',
+      separator: '|',
+      coinLabel: 'Coin',
+      avatarShape: 'rounded',
+      showRank: true,
+      showAvatar: true,
+      showCoins: true,
+    }, widgetsState.topGifter?.runningGifterStyle || {});
+
+    const lb = widgetsState.leaderboard || { topGifters: [] };
+    const rawList = Array.isArray(lb) ? lb : (lb.topGifters || []);
+    const list = rawList.slice(0, Math.max(1, Number(st.limit) || 10));
+    if (list.length === 0) {
+      widgetStage.innerHTML = '';
+      return;
+    }
+
+    const fontName = String(st.fontFamily || 'Roboto');
+    let rtFontLink = document.getElementById('agiva-rt-font');
+    if (!rtFontLink) {
+      rtFontLink = document.createElement('link');
+      rtFontLink.id = 'agiva-rt-font';
+      rtFontLink.rel = 'stylesheet';
+      document.head.appendChild(rtFontLink);
+    }
+    const fontHref = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName)}:wght@400;500;600;700;800;900&display=swap`;
+    if (rtFontLink.getAttribute('href') !== fontHref) {
+      rtFontLink.setAttribute('href', fontHref);
+    }
+
+    const hexClean = String(st.bgColor || '#5f9ea0').replace('#', '').trim();
+    const hexFull = hexClean.length === 3 ? hexClean.split('').map(c => c + c).join('') : hexClean.padEnd(6, '0').slice(0, 6);
+    const hexNum = parseInt(hexFull, 16);
+    const bgR = Number.isNaN(hexNum) ? 95 : (hexNum >> 16) & 255;
+    const bgG = Number.isNaN(hexNum) ? 158 : (hexNum >> 8) & 255;
+    const bgB = Number.isNaN(hexNum) ? 160 : hexNum & 255;
+    const bgAlpha = Math.max(0, Math.min(100, Number(st.bgOpacity ?? 100))) / 100;
+
+    const fallbackAvatarSvg = `<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e5e7eb;"><circle cx="20" cy="14.5" r="6.8" fill="#b8bec7"/><path d="M6.5 37c0-7.2 6-11.5 13.5-11.5S33.5 29.8 33.5 37" fill="#b8bec7"/></svg>`;
+    const speedPxPerSec = Math.max(20, Math.min(400, Number(st.speedPxPerSec ?? 100) || 100));
+    const repeatGap = Math.max(0, Math.min(300, Number(st.repeatGap ?? 80)));
+    const direction = st.direction === 'right' ? 'right' : 'left';
+    const shortBehavior = ['scroll', 'static_center', 'static_left'].includes(st.shortBehavior) ? st.shortBehavior : 'scroll';
+    const paddingY = Math.max(0, Math.min(60, Number(st.paddingY ?? 10)));
+    const borderRadius = Math.max(0, Math.min(40, Number(st.borderRadius ?? 0)));
+    const fSize = Math.max(10, Math.min(64, Number(st.fontSize) || 24));
+    const fWeight = Math.max(400, Math.min(900, Number(st.fontWeight) || 700));
+    const letterSpacing = Number(st.letterSpacing ?? 0);
+    const prefix = String(st.prefix || '').trim();
+    const sep = st.separator || '|';
+    const coinLabel = st.coinLabel || 'Coin';
+    const avatarRadius = st.avatarShape === 'circle' ? '50%' : '4px';
+
+    const itemStyle = `font-size:${fSize}px;color:${esc(st.textColor)};font-weight:${fWeight};letter-spacing:${letterSpacing}px;`;
+    const sepStyle = `font-size:${fSize}px;color:${esc(st.textColor)};font-weight:${fWeight};`;
+    const prefixHtml = prefix
+      ? `<span class="w-rt-item" style="${itemStyle}">${esc(prefix)}</span><span class="w-rt-sep" style="${sepStyle}">${esc(sep)}</span>`
+      : '';
+    const itemsHtml = list.map((r, i) => `
+      <span class="w-rt-item" style="${itemStyle}">
+        <span>${st.showRank !== false ? `${i + 1}. ` : ''}${esc(r.user)}</span>
+        ${st.showAvatar !== false ? `<span class="w-rt-avatar" style="border-radius:${avatarRadius};">${r.avatar ? `<img src="${esc(r.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : fallbackAvatarSvg}</span>` : ''}
+        ${st.showCoins !== false ? `<span>(${Number(r.coins || 0)} ${esc(coinLabel)})</span>` : ''}
+      </span>
+      ${i < list.length - 1 ? `<span class="w-rt-sep" style="${sepStyle}">${esc(sep)}</span>` : ''}
+    `).join('');
+
+    const stripHtml = `<span class="w-rt-strip" style="padding-right:${repeatGap}px;">${prefixHtml}${itemsHtml}</span>`;
+    const barStyle = `background:rgba(${bgR},${bgG},${bgB},${bgAlpha});padding:${paddingY}px 0;border-radius:${borderRadius}px;font-family:'${esc(fontName)}',sans-serif;`;
+    widgetStage.innerHTML = `
+      <div class="w-rt-bar" style="${barStyle}">
+        <div class="w-rt-track">${stripHtml}</div>
+      </div>
+    `;
+    requestAnimationFrame(() => {
+      const bar = widgetStage.querySelector('.w-rt-bar');
+      const track = widgetStage.querySelector('.w-rt-track');
+      const strip = widgetStage.querySelector('.w-rt-strip');
+      if (!bar || !track || !strip) return;
+      const stripWidth = Math.max(1, Math.round(strip.getBoundingClientRect().width));
+      const viewportWidth = Math.max(1, Math.round(bar.getBoundingClientRect().width));
+      if (stripWidth < viewportWidth && shortBehavior !== 'scroll') {
+        track.className = 'w-rt-track is-static';
+        track.style.justifyContent = shortBehavior === 'static_center' ? 'center' : 'flex-start';
+        strip.style.paddingRight = '0px';
+        return;
+      }
+      const copies = Math.max(2, Math.ceil(viewportWidth / stripWidth) + 1);
+      track.innerHTML = stripHtml.repeat(copies);
+      const cycleSec = Math.max(1, stripWidth / speedPxPerSec);
+      track.style.setProperty('--rt-shift', `-${stripWidth}px`);
+      track.style.animationDuration = `${cycleSec.toFixed(2)}s`;
+      track.className = `w-rt-track ${direction === 'right' ? 'dir-right' : 'dir-left'}`;
+    });
   } else if (activeWidget === 'giftcounter') {
     const slots = (widgetsState.giftCounters || []).filter(s => s.enabled);
     widgetStage.innerHTML = `
@@ -658,17 +991,92 @@ function renderActiveWidget() {
     `;
   } else if (activeWidget === 'likeathon') {
     const lk = widgetsState.likeathon || {};
-    const list = widgetsState.likeathonLeaderboard || [];
-    widgetStage.innerHTML = `
-      <div class="w-card" style="min-width:360px;">
-        <div class="w-title">${esc(lk.title || '🔥 LIKEATHON')} (-${lk.decayPercent || 10}% / ${lk.decayIntervalSec || 10}s)</div>
-        <div class="w-list">
-          ${list.length === 0
-            ? '<div class="w-list-item" style="justify-content:center;color:#64748b;">Tap layar untuk masuk leaderboard!</div>'
-            : list.slice(0, 5).map((e, i) => `<div class="w-list-item"><span>#${i + 1} ${esc(e.user)}</span><span style="color:#fb7185;">${e.likes} ❤️</span></div>`).join('')}
+    const s = Object.assign({
+      fontFamily: 'Roboto',
+      fontSize: 16,
+      lineGap: 15,
+      letterSpacing: 1,
+      usernameColor: '#38bdf8',
+      pointColor: '#e2e8f0',
+      rankColor: '#e2e8f0',
+      alignRight: false,
+      showRank: true,
+      showCrown: true,
+      showTrophy: true,
+      showHeart: true,
+      animateHeart: true,
+    }, lk.style || {});
+
+    const fontName = String(s.fontFamily || 'Roboto');
+    let lkFontLink = document.getElementById('agiva-lk-font');
+    if (!lkFontLink) {
+      lkFontLink = document.createElement('link');
+      lkFontLink.id = 'agiva-lk-font';
+      lkFontLink.rel = 'stylesheet';
+      document.head.appendChild(lkFontLink);
+    }
+    const fontHref = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName)}:wght@600;700;800;900&display=swap`;
+    if (lkFontLink.getAttribute('href') !== fontHref) {
+      lkFontLink.setAttribute('href', fontHref);
+    }
+
+    const list = (widgetsState.likeathonLeaderboard || []).slice(0, 10);
+    if (list.length === 0) {
+      widgetStage.innerHTML = '';
+      return;
+    }
+
+    const crownSvg = `<svg class="w-lk-crown" viewBox="0 0 36 26" fill="none"><path d="M3 20L1.5 6.5L10.5 13L18 3L25.5 13L34.5 6.5L33 20H3Z" fill="#facc15" stroke="#111827" stroke-width="2" stroke-linejoin="round"/><rect x="3" y="20" width="30" height="3.5" rx="1.5" fill="#eab308" stroke="#111827" stroke-width="1.5"/><text x="18" y="17.2" text-anchor="middle" fill="#ffffff" stroke="#111827" stroke-width="0.6" font-size="10.5" font-weight="900" font-family="Arial,sans-serif">1</text></svg>`;
+    const fallbackAvatarSvg = `<svg viewBox="0 0 40 40" width="100%" height="100%" style="display:block;background:#e5e7eb;"><circle cx="20" cy="14.5" r="6.8" fill="#b8bec7"/><path d="M6.5 37c0-7.2 6-11.5 13.5-11.5S33.5 29.8 33.5 37" fill="#b8bec7"/></svg>`;
+    const heartSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="#ef4444" style="display:block;"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+    const buildWreathSvg = (strokeColor) => `<svg viewBox="0 0 36 32" fill="none"><path d="M11 26.5C5.5 22.5 4 14.5 7 6.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M9.5 23.5L5.2 22.2M7.8 19.2L3.8 17.5M7.4 14.5L4 12.2M8.8 10L6 7.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M25 26.5C30.5 22.5 32 14.5 29 6.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/><path d="M26.5 23.5L30.8 22.2M28.2 19.2L32.2 17.5M28.6 14.5L32 12.2M27.2 10L30 7.5" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+    const fontSize = Math.max(10, Number(s.fontSize || 16));
+    const lineGap = Math.max(0, Number(s.lineGap ?? 15));
+    const letterSpacing = Number(s.letterSpacing ?? 1);
+    const pointSize = Math.max(11, fontSize - 2);
+
+    const rowsHtml = list.map((entry, idx) => {
+      const rank = idx + 1;
+      let rankHtml = '';
+      if (s.showRank !== false) {
+        if (s.showTrophy !== false && rank <= 3) {
+          const wColor = rank === 1 ? '#eab308' : (rank === 2 ? '#cbd5e1' : '#d97706');
+          rankHtml = `<div class="w-lk-rank"><div class="w-lk-wreath r${rank}">${buildWreathSvg(wColor)}<span>${rank}</span></div></div>`;
+        } else {
+          rankHtml = `<div class="w-lk-rank" style="color:${esc(s.rankColor)};font-size:${fontSize}px;">${rank}.</div>`;
+        }
+      }
+
+      const ringClass = rank <= 3 ? ` ring-${rank}` : '';
+      const crownHtml = (rank === 1 && s.showCrown !== false) ? crownSvg : '';
+      const avatarContent = entry.avatar
+        ? `<img src="${esc(entry.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">`
+        : fallbackAvatarSvg;
+      const heartHtml = s.showHeart !== false
+        ? `<span class="w-lk-heart${s.animateHeart !== false ? ' pulse' : ''}">${heartSvg}</span>`
+        : '';
+
+      return `
+        <div class="w-lk-row${s.alignRight ? ' align-right' : ''}">
+          ${rankHtml}
+          <div class="w-lk-avatar-wrap">
+            ${crownHtml}
+            <div class="w-lk-avatar${ringClass}">
+              <div class="w-lk-avatar-inner">${avatarContent}</div>
+            </div>
+          </div>
+          <div class="w-lk-info">
+            <div class="w-lk-user" style="color:${esc(s.usernameColor)};font-size:${fontSize}px;letter-spacing:${letterSpacing}px;">${esc(entry.user)}</div>
+            <div class="w-lk-points" style="color:${esc(s.pointColor)};font-size:${pointSize}px;letter-spacing:${letterSpacing}px;">
+              ${heartHtml}<span>${Number(entry.likes || 0).toLocaleString('id-ID')}</span>
+            </div>
+          </div>
         </div>
-      </div>
-    `;
+      `;
+    }).join('');
+
+    widgetStage.innerHTML = `<div class="w-lk-board" style="font-family:'${esc(fontName)}',sans-serif;gap:${lineGap}px;">${rowsHtml}</div>`;
   } else if (activeWidget === 'coinjar') {
     const cj = widgetsState.coinJar || { title: '🪙 COIN JAR', totalCoins: 0, capacityCoins: 500 };
     if (!document.getElementById('w-coinjar-canvas')) {
@@ -1225,6 +1633,22 @@ window.toggleHudLock = async function () {
   renderFloatingHud();
 };
 
+async function loadGiftGalleryData() {
+  const [cfg, gifts] = await Promise.all([
+    fetch(resolveOverlayUrl('/api/config')).then(r => r.json()).catch(() => ({})),
+    fetch(resolveOverlayUrl('/api/gifts')).then(r => r.json()).catch(() => ([]))
+  ]);
+  sliderMappings = cfg.giftMappings || [];
+  if (cfg.activeGameEffects) {
+    galleryEffectsMap = cfg.activeGameEffects;
+  } else if (cfg.activeGameId && cfg.games?.[cfg.activeGameId]?.effects) {
+    galleryEffectsMap = cfg.games[cfg.activeGameId].effects;
+  }
+  if (Array.isArray(gifts)) {
+    galleryGiftsMap = new Map(gifts.map(g => [String(g.id), g]));
+  }
+}
+
 // ─── Initial Fetch & WebSocket ────────────────────────────
 async function loadInitialWidgets() {
   try {
@@ -1235,6 +1659,25 @@ async function loadInitialWidgets() {
     if (activeWidget === 'slider') {
       const cfg = await fetch(resolveOverlayUrl('/api/config')).then(r => r.json()).catch(() => ({}));
       sliderMappings = cfg.giftMappings || [];
+    }
+    if (activeWidget === 'giftgallery') {
+      await loadGiftGalleryData();
+      if (!galleryPageTimer) {
+        galleryPageTimer = setInterval(() => {
+          const gg = widgetsState?.giftGallery || {};
+          const st = gg.style || {};
+          const rawList = Array.isArray(gg.items) && gg.items.length > 0 ? gg.items : (sliderMappings || []).filter(m => m.enabled !== false);
+          const total = rawList.filter(m => !m.hidden).length;
+          const layoutMode = galleryLayoutOverride || st.layoutMode || 'grid';
+          const cols = galleryColsOverride || Math.max(1, Math.min(10, Number(st.columns ?? 2) || 2));
+          const rows = galleryRowsOverride >= 0 ? galleryRowsOverride : Math.max(0, Math.min(10, Number(st.rows ?? 0) || 0));
+          const perPage = galleryLimitParam > 0 ? galleryLimitParam : ((layoutMode === 'grid' && rows > 0) ? cols * rows : 0);
+          if (perPage > 0 && total > perPage) {
+            galleryPageIdx = (galleryPageIdx + 1) % Math.ceil(total / perPage);
+            renderActiveWidget();
+          }
+        }, 8000);
+      }
     }
     if (['dock', 'viewers', 'followers'].includes(activeWidget)) {
       const st = await fetch(resolveOverlayUrl('/api/status')).then(r => r.json()).catch(() => ({}));
@@ -1282,6 +1725,17 @@ function connectWS() {
           overlayGiftFeed.unshift({ user: ev.user, detail });
           if (overlayGiftFeed.length > 30) overlayGiftFeed.pop();
           if (activeWidget === 'giftfeed' || activeWidget === 'dock') renderActiveWidget();
+          if (ev.type === 'gift' && activeWidget === 'giftgallery' && ev.giftId) {
+            galleryLastTriggered.set(String(ev.giftId), {
+              user: ev.user || 'Penonton',
+              repeatCount: Number(ev.repeatCount) || 1,
+              expiresAt: Date.now() + 3500
+            });
+            renderActiveWidget();
+            setTimeout(() => {
+              if (activeWidget === 'giftgallery') renderActiveWidget();
+            }, 3600);
+          }
         }
         if (activeWidget === 'hud') {
           const desc = ev.type === 'gift' ? `🎁 mengirim ${ev.giftName} (${ev.coins}💎)`
@@ -1345,6 +1799,9 @@ function connectWS() {
         widgetsState = msg.state;
         applyOverlayTheme(widgetsState?.theme);
         renderActiveWidget();
+      }
+      if (msg.type === 'config_updated' && (activeWidget === 'giftgallery' || activeWidget === 'slider')) {
+        loadGiftGalleryData().then(() => renderActiveWidget()).catch(() => {});
       }
       if (msg.type === 'timer_tick' && widgetsState?.timer) {
         const wasZero = Number(widgetsState.timer.remainingSec) <= 0;

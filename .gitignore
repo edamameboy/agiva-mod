@@ -12,6 +12,7 @@ build/
 *.exe
 *.blockmap
 *.zip
+*.rar
 
 # Streamer session logs (contains user chat, gifts, timestamps)
 data/sessions/
@@ -23,10 +24,13 @@ yarn-debug.log*
 pnpm-debug.log*
 .DS_Store
 Thumbs.db
+.agents/
 
 # C# / Unity BepInEx build artifacts
 mod-src/bin/
 mod-src/obj/
+mod-src-*/bin/
+mod-src-*/obj/
 *.user
 *.suo
 .vs/

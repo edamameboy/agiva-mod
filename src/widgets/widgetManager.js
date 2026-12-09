@@ -91,6 +91,30 @@ const DEFAULT_WIDGETS_STATE = {
     topGift: null,
     topStreak: null
   },
+  giftGallery: {
+    style: {
+      fontFamily: 'Luckiest Guy',
+      fontSize: 28,
+      lineGap: 12,
+      colGap: 12,
+      giftSize: 72,
+      letterSpacing: 1,
+      titleOffsetY: 100,
+      counterOffsetY: 130,
+      titleColor: '#ffffff',
+      counterColor: '#facc15',
+      showGiftImage: true,
+      showCounter: true,
+      layoutMode: 'grid',
+      columns: 2,
+      rows: 0,
+      giftOpacity: 90
+    },
+    items: [
+      { id: 'gg_1', giftId: 5655, title: 'Jumpscare', current: 0, target: 50, baseTarget: 50, onComplete: 'keep', hidden: false, effectId: '', actionId: '', triggerMode: 'on_complete' },
+      { id: 'gg_2', giftId: 7934, title: 'Absen', current: 0, target: 1, baseTarget: 1, onComplete: 'keep', hidden: false, effectId: '', actionId: '', triggerMode: 'on_complete' }
+    ]
+  },
   giftCounters: [
     { id: 'slot_1', enabled: true, giftId: 5655, label: '🌹 Rose', count: 0, target: 100 },
     { id: 'slot_2', enabled: false, giftId: 5879, label: '🍩 Doughnut', count: 0, target: 50 },
@@ -115,11 +139,79 @@ const DEFAULT_WIDGETS_STATE = {
   },
   likeathon: {
     active: false,
-    title: '🔥 LIKEATHON',
+    title: '❤️ LIKE LEADERBOARD',
     decayPercent: 10,
     decayIntervalSec: 10,
     lastDecayAt: 0,
-    scores: {}
+    scores: {},
+    avatars: {},
+    style: {
+      fontFamily: 'Roboto',
+      fontSize: 16,
+      lineGap: 15,
+      letterSpacing: 1,
+      usernameColor: '#38bdf8',
+      pointColor: '#e2e8f0',
+      rankColor: '#e2e8f0',
+      alignRight: false,
+      showRank: true,
+      showCrown: true,
+      showTrophy: true,
+      showHeart: true,
+      animateHeart: true
+    }
+  },
+  topGifter: {
+    dataSource: 'realtime', // 'realtime' | '7d' | '14d' | '30d' | 'month'
+    style: {
+      fontFamily: 'Roboto',
+      fontSize: 16,
+      lineGap: 15,
+      letterSpacing: 1,
+      usernameColor: '#38bdf8',
+      pointColor: '#e2e8f0',
+      rankColor: '#e2e8f0',
+      alignRight: false,
+      showRank: true,
+      showCrown: true,
+      showTrophy: true,
+      showCoin: true,
+      animateCoin: true
+    },
+    giftHistoryStyle: {
+      maxItems: 5,
+      fontSize: 16,
+      textColor: '#ffffff',
+      coinColor: '#facc15',
+      bgOpacity: 60,
+      showAvatar: true,
+      showGiftImage: true,
+      showCoins: true
+    },
+    runningGifterStyle: {
+      speedPxPerSec: 100,
+      repeatGap: 80,
+      direction: 'left',          // 'left' | 'right'
+      shortBehavior: 'scroll',    // 'scroll' | 'static_center' | 'static_left'
+      bgColor: '#5f9ea0',
+      bgOpacity: 100,
+      paddingY: 10,
+      borderRadius: 0,
+      fontFamily: 'Roboto',
+      textColor: '#ffffff',
+      fontSize: 24,
+      fontWeight: 700,
+      letterSpacing: 0,
+      limit: 10,
+      prefix: '',
+      separator: '|',
+      coinLabel: 'Coin',
+      avatarShape: 'rounded',     // 'rounded' | 'circle'
+      showRank: true,
+      showAvatar: true,
+      showCoins: true
+    },
+    daily: {} // { 'YYYY-MM-DD': { '<user>': { user, coins, gifts, avatar } } }
   },
   coinJar: {
     enabled: true,
@@ -189,8 +281,10 @@ class WidgetManager {
     this.likeSubAccumulator = 0;
     this.pollVoters = new Set();
     this.pollTimeout = null;
-    this.giftersMap = new Map(); // user -> { user, coins, gifts }
+    this.giftersMap = new Map(); // user -> { user, coins, gifts, avatar }
     this.likersMap = new Map();  // user -> { user, likes }
+    this.likeHistory = [];       // last 10 likes in memory only
+    this.giftHistory = [];       // last 20 gifts in memory only
     this._saveTimer = null;
     this._dirty = false;
     this._isWriting = false;
@@ -231,6 +325,13 @@ class WidgetManager {
           giveaway: { ...DEFAULT_WIDGETS_STATE.giveaway, ...(saved.giveaway || {}) },
           lastX: { ...DEFAULT_WIDGETS_STATE.lastX, ...(saved.lastX || {}) },
           records: { ...DEFAULT_WIDGETS_STATE.records, ...(saved.records || {}) },
+          giftGallery: {
+            style: { ...DEFAULT_WIDGETS_STATE.giftGallery.style, ...(saved.giftGallery?.style || {}) },
+            items: (Array.isArray(saved.giftGallery?.items)
+              ? saved.giftGallery.items
+              : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftGallery.items))
+            ).map((it, idx) => this._normalizeGalleryItem(it, idx))
+          },
           giftCounters: Array.isArray(saved.giftCounters) && saved.giftCounters.length > 0
             ? saved.giftCounters
             : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftCounters)),
@@ -242,7 +343,22 @@ class WidgetManager {
             active: false
           },
           coinMatch: { ...DEFAULT_WIDGETS_STATE.coinMatch, ...(saved.coinMatch || {}), active: false },
-          likeathon: { ...DEFAULT_WIDGETS_STATE.likeathon, ...(saved.likeathon || {}), active: false },
+          likeathon: {
+            ...DEFAULT_WIDGETS_STATE.likeathon,
+            ...(saved.likeathon || {}),
+            avatars: { ...(saved.likeathon?.avatars || {}) },
+            style: { ...DEFAULT_WIDGETS_STATE.likeathon.style, ...(saved.likeathon?.style || {}) },
+            active: Boolean(saved.likeathon?.active)
+          },
+          topGifter: {
+            ...DEFAULT_WIDGETS_STATE.topGifter,
+            ...(saved.topGifter || {}),
+            dataSource: ['realtime', '7d', '14d', '30d', 'month'].includes(saved.topGifter?.dataSource) ? saved.topGifter.dataSource : 'realtime',
+            style: { ...DEFAULT_WIDGETS_STATE.topGifter.style, ...(saved.topGifter?.style || {}) },
+            giftHistoryStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.giftHistoryStyle, ...(saved.topGifter?.giftHistoryStyle || {}) },
+            runningGifterStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.runningGifterStyle, ...(saved.topGifter?.runningGifterStyle || {}) },
+            daily: saved.topGifter?.daily && typeof saved.topGifter.daily === 'object' ? saved.topGifter.daily : {}
+          },
           coinJar: { ...DEFAULT_WIDGETS_STATE.coinJar, ...(saved.coinJar || {}) },
           streamBuddies: { ...DEFAULT_WIDGETS_STATE.streamBuddies, ...(saved.streamBuddies || {}) },
           penaltyBattle: { ...DEFAULT_WIDGETS_STATE.penaltyBattle, ...(saved.penaltyBattle || {}) },
@@ -311,8 +427,9 @@ class WidgetManager {
   }
 
   _sortedLikeathonLeaderboard() {
+    const avatars = this.state.likeathon?.avatars || {};
     return Object.entries(this.state.likeathon?.scores || {})
-      .map(([user, likes]) => ({ user, likes: Number(likes) || 0 }))
+      .map(([user, likes]) => ({ user, likes: Number(likes) || 0, avatar: avatars[user] || '' }))
       .filter(x => x.likes > 0)
       .sort((a, b) => b.likes - a.likes)
       .slice(0, 10);
@@ -326,11 +443,64 @@ class WidgetManager {
       .slice(0, 10);
   }
 
+  _lookupGiftMeta(giftId) {
+    if (!this._giftMetaMap) {
+      this._giftMetaMap = new Map();
+      try {
+        if (paths.GIFTS_DATA_PATH && fs.existsSync(paths.GIFTS_DATA_PATH)) {
+          const list = JSON.parse(fs.readFileSync(paths.GIFTS_DATA_PATH, 'utf8'));
+          if (Array.isArray(list)) {
+            for (const g of list) {
+              if (g && g.id !== undefined) {
+                this._giftMetaMap.set(String(g.id), {
+                  name: g.name || `Gift #${g.id}`,
+                  coins: Number(g.coins) || 0,
+                  image: g.image || ''
+                });
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+    return this._giftMetaMap.get(String(giftId)) || null;
+  }
+
+  _normalizeGalleryItem(it = {}, idx = 0) {
+    const giftId = isNaN(it.giftId) ? String(it.giftId) : Number(it.giftId);
+    const meta = this._lookupGiftMeta(giftId);
+    const target = Math.max(1, Number(it.target) || 50);
+    return {
+      id: it.id || `gg_${Date.now()}_${idx}`,
+      giftId,
+      title: String(it.title || meta?.name || `Gift #${giftId}`).trim(),
+      current: Math.max(0, Number(it.current) || 0),
+      target,
+      baseTarget: Math.max(1, Number(it.baseTarget || target) || target),
+      onComplete: ['keep', 'reset', 'double', 'add_target', 'hide'].includes(it.onComplete) ? it.onComplete : 'keep',
+      hidden: Boolean(it.hidden),
+      effectId: String(it.effectId || ''),
+      actionId: String(it.actionId || ''),
+      triggerMode: it.triggerMode === 'every_gift' ? 'every_gift' : 'on_complete',
+      giftName: it.giftName || meta?.name || `Gift #${giftId}`,
+      giftImage: it.giftImage || meta?.image || '',
+      giftCoins: it.giftCoins !== undefined ? (Number(it.giftCoins) || 0) : (meta?.coins || 0)
+    };
+  }
+
   getState() {
+    const gg = this.state.giftGallery || DEFAULT_WIDGETS_STATE.giftGallery;
+    const enrichedItems = (Array.isArray(gg.items) ? gg.items : []).map((it, idx) => this._normalizeGalleryItem(it, idx));
     return {
       ...this.state,
+      giftGallery: {
+        style: { ...DEFAULT_WIDGETS_STATE.giftGallery.style, ...(gg.style || {}) },
+        items: enrichedItems
+      },
       leaderboard: this.getLeaderboard(),
       likeathonLeaderboard: this._sortedLikeathonLeaderboard(),
+      likeHistory: this.likeHistory.slice(0, 10),
+      giftHistory: this.giftHistory.slice(0, 20),
       coinMatchLeaderboard: this._sortedCoinMatchLeaderboard()
     };
   }
@@ -613,10 +783,76 @@ class WidgetManager {
   }
 
   // ─── 5. Leaderboard Tracking ──────────────────────────────────────────────
-  getLeaderboard() {
-    const topGifters = Array.from(this.giftersMap.values())
-      .sort((a, b) => b.coins - a.coins)
-      .slice(0, 10);
+  _dateKey(ts = Date.now()) {
+    const d = new Date(ts);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  _pruneDailyGifters() {
+    const daily = this.state.topGifter?.daily;
+    if (!daily || typeof daily !== 'object') return;
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    for (const key of Object.keys(daily)) {
+      const parts = key.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) {
+        delete daily[key];
+        continue;
+      }
+      const entryMs = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+      const diffDays = Math.round((todayMidnight - entryMs) / 86400000);
+      if (diffDays > 35 || diffDays < -1) {
+        delete daily[key];
+      }
+    }
+  }
+
+  getLeaderboard(sourceOverride = null) {
+    const source = sourceOverride || this.state.topGifter?.dataSource || 'realtime';
+    let topGifters = [];
+    if (source === 'realtime') {
+      topGifters = Array.from(this.giftersMap.values())
+        .sort((a, b) => b.coins - a.coins)
+        .slice(0, 10);
+    } else {
+      const daily = this.state.topGifter?.daily || {};
+      const now = new Date();
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+      const daysLimit = source === '7d' ? 7 : (source === '14d' ? 14 : 30);
+      const agg = new Map();
+
+      for (const [key, usersObj] of Object.entries(daily)) {
+        if (!usersObj || typeof usersObj !== 'object') continue;
+        let include = false;
+        if (source === 'month') {
+          include = key.startsWith(monthPrefix);
+        } else {
+          const parts = key.split('-').map(Number);
+          if (parts.length === 3 && !parts.some(Number.isNaN)) {
+            const entryMs = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+            const dayDiff = Math.round((todayMidnight - entryMs) / 86400000);
+            include = dayDiff >= 0 && dayDiff < daysLimit;
+          }
+        }
+        if (!include) continue;
+
+        for (const [uKey, info] of Object.entries(usersObj)) {
+          if (!info) continue;
+          const prev = agg.get(uKey) || { user: info.user || uKey, coins: 0, gifts: 0, avatar: '' };
+          prev.coins += Number(info.coins) || 0;
+          prev.gifts += Number(info.gifts) || 0;
+          if (info.avatar) prev.avatar = info.avatar;
+          agg.set(uKey, prev);
+        }
+      }
+      topGifters = Array.from(agg.values())
+        .sort((a, b) => b.coins - a.coins)
+        .slice(0, 10);
+    }
     const topLikers = Array.from(this.likersMap.values())
       .sort((a, b) => b.likes - a.likes)
       .slice(0, 10);
@@ -836,24 +1072,209 @@ class WidgetManager {
   }
 
   controlLikeathon(action = 'config', opts = {}) {
+    if (!this.state.likeathon) {
+      this.state.likeathon = JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.likeathon));
+    }
     const lk = this.state.likeathon;
-    if (opts.title !== undefined) lk.title = String(opts.title);
-    if (opts.decayPercent !== undefined) lk.decayPercent = Math.max(0, Math.min(95, Number(opts.decayPercent) ?? 10));
-    if (opts.decayIntervalSec !== undefined) lk.decayIntervalSec = Math.max(2, Number(opts.decayIntervalSec) || 10);
+    if (!lk.style) lk.style = { ...DEFAULT_WIDGETS_STATE.likeathon.style };
+    if (!lk.avatars) lk.avatars = {};
+    if (!lk.scores) lk.scores = {};
 
-    if (action === 'start') {
+    if (opts.title !== undefined) lk.title = String(opts.title);
+    if (opts.decayPercent !== undefined) lk.decayPercent = Math.max(1, Math.min(95, Number(opts.decayPercent) ?? 10));
+    if (opts.decayIntervalSec !== undefined) lk.decayIntervalSec = Math.max(2, Math.min(300, Number(opts.decayIntervalSec) || 10));
+    if (opts.active !== undefined) {
+      lk.active = Boolean(opts.active);
+      if (lk.active) lk.lastDecayAt = Date.now();
+    }
+
+    if (action === 'style' && opts.style && typeof opts.style === 'object') {
+      const s = opts.style;
+      lk.style = {
+        ...lk.style,
+        fontFamily: String(s.fontFamily || lk.style.fontFamily || 'Roboto'),
+        fontSize: Math.max(10, Math.min(48, Number(s.fontSize ?? lk.style.fontSize) || 16)),
+        lineGap: Math.max(0, Math.min(60, Number(s.lineGap ?? lk.style.lineGap) ?? 15)),
+        letterSpacing: Math.max(-2, Math.min(15, Number(s.letterSpacing ?? lk.style.letterSpacing) ?? 1)),
+        usernameColor: String(s.usernameColor || lk.style.usernameColor || '#38bdf8'),
+        pointColor: String(s.pointColor || lk.style.pointColor || '#e2e8f0'),
+        rankColor: String(s.rankColor || lk.style.rankColor || '#e2e8f0'),
+        alignRight: s.alignRight !== undefined ? Boolean(s.alignRight) : Boolean(lk.style.alignRight),
+        showRank: s.showRank !== undefined ? Boolean(s.showRank) : lk.style.showRank !== false,
+        showCrown: s.showCrown !== undefined ? Boolean(s.showCrown) : lk.style.showCrown !== false,
+        showTrophy: s.showTrophy !== undefined ? Boolean(s.showTrophy) : lk.style.showTrophy !== false,
+        showHeart: s.showHeart !== undefined ? Boolean(s.showHeart) : lk.style.showHeart !== false,
+        animateHeart: s.animateHeart !== undefined ? Boolean(s.animateHeart) : lk.style.animateHeart !== false
+      };
+    } else if (action === 'reset_style') {
+      lk.style = { ...DEFAULT_WIDGETS_STATE.likeathon.style };
+    } else if (action === 'test') {
+      const samples = [
+        { user: 'ntc.', count: 173 },
+        { user: 'Lailo', count: 134 },
+        { user: 'neki.', count: 79 },
+        { user: 'yupi26', count: 6 }
+      ];
+      for (const sp of samples) {
+        lk.scores[sp.user] = Math.max(sp.count, (Number(lk.scores[sp.user]) || 0) + sp.count);
+      }
+      this.likeHistory.unshift({ user: 'ntc.', count: 25, avatar: '', time: Date.now() });
+      if (this.likeHistory.length > 10) this.likeHistory.length = 10;
+    } else if (action === 'start') {
       lk.active = true;
       lk.lastDecayAt = Date.now();
     } else if (action === 'stop' || action === 'pause') {
       lk.active = false;
     } else if (action === 'reset') {
-      lk.active = false;
       lk.scores = {};
+      lk.avatars = {};
       lk.lastDecayAt = 0;
+      this.likeHistory = [];
     }
     this.saveConfig();
     this._broadcastState('likeathon');
     return lk;
+  }
+
+  controlTopGifter(action = 'config', opts = {}) {
+    if (!this.state.topGifter) {
+      this.state.topGifter = JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.topGifter));
+    }
+    const tg = this.state.topGifter;
+    if (!tg.style) tg.style = { ...DEFAULT_WIDGETS_STATE.topGifter.style };
+    if (!tg.giftHistoryStyle) tg.giftHistoryStyle = { ...DEFAULT_WIDGETS_STATE.topGifter.giftHistoryStyle };
+    if (!tg.runningGifterStyle) tg.runningGifterStyle = { ...DEFAULT_WIDGETS_STATE.topGifter.runningGifterStyle };
+    if (!tg.daily || typeof tg.daily !== 'object') tg.daily = {};
+
+    if (['realtime', '7d', '14d', '30d', 'month'].includes(opts.dataSource)) {
+      tg.dataSource = opts.dataSource;
+    }
+
+    if (action === 'style' && opts.style && typeof opts.style === 'object') {
+      const st = opts.style;
+      tg.style = {
+        ...tg.style,
+        fontFamily: String(st.fontFamily || tg.style.fontFamily || 'Roboto'),
+        fontSize: Math.max(10, Math.min(72, Number(st.fontSize ?? tg.style.fontSize) || 16)),
+        lineGap: Math.max(0, Math.min(100, Number(st.lineGap ?? tg.style.lineGap) ?? 15)),
+        letterSpacing: Math.max(-2, Math.min(20, Number(st.letterSpacing ?? tg.style.letterSpacing) ?? 1)),
+        usernameColor: String(st.usernameColor || tg.style.usernameColor || '#38bdf8'),
+        pointColor: String(st.pointColor || tg.style.pointColor || '#e2e8f0'),
+        rankColor: String(st.rankColor || tg.style.rankColor || '#e2e8f0'),
+        alignRight: st.alignRight !== undefined ? Boolean(st.alignRight) : Boolean(tg.style.alignRight),
+        showRank: st.showRank !== undefined ? Boolean(st.showRank) : tg.style.showRank !== false,
+        showCrown: st.showCrown !== undefined ? Boolean(st.showCrown) : tg.style.showCrown !== false,
+        showTrophy: st.showTrophy !== undefined ? Boolean(st.showTrophy) : tg.style.showTrophy !== false,
+        showCoin: st.showCoin !== undefined ? Boolean(st.showCoin) : tg.style.showCoin !== false,
+        animateCoin: st.animateCoin !== undefined ? Boolean(st.animateCoin) : tg.style.animateCoin !== false
+      };
+    } else if (action === 'reset_style') {
+      tg.style = { ...DEFAULT_WIDGETS_STATE.topGifter.style };
+    } else if (action === 'gift_history_style' && opts.style && typeof opts.style === 'object') {
+      const gs = opts.style;
+      tg.giftHistoryStyle = {
+        ...tg.giftHistoryStyle,
+        maxItems: Math.max(1, Math.min(20, Number(gs.maxItems ?? tg.giftHistoryStyle.maxItems) || 5)),
+        fontSize: Math.max(10, Math.min(48, Number(gs.fontSize ?? tg.giftHistoryStyle.fontSize) || 16)),
+        textColor: String(gs.textColor || tg.giftHistoryStyle.textColor || '#ffffff'),
+        coinColor: String(gs.coinColor || tg.giftHistoryStyle.coinColor || '#facc15'),
+        bgOpacity: Math.max(0, Math.min(100, Number(gs.bgOpacity ?? tg.giftHistoryStyle.bgOpacity) ?? 60)),
+        showAvatar: gs.showAvatar !== undefined ? Boolean(gs.showAvatar) : tg.giftHistoryStyle.showAvatar !== false,
+        showGiftImage: gs.showGiftImage !== undefined ? Boolean(gs.showGiftImage) : tg.giftHistoryStyle.showGiftImage !== false,
+        showCoins: gs.showCoins !== undefined ? Boolean(gs.showCoins) : tg.giftHistoryStyle.showCoins !== false
+      };
+    } else if (action === 'reset_gift_history_style') {
+      tg.giftHistoryStyle = { ...DEFAULT_WIDGETS_STATE.topGifter.giftHistoryStyle };
+    } else if (action === 'test_gift_history') {
+      const meta = this._lookupGiftMeta(5655);
+      this.giftHistory.unshift({
+        user: 'Test User',
+        giftName: 'Rose',
+        giftId: 5655,
+        giftImage: meta?.image || '',
+        coins: 3,
+        repeatCount: 3,
+        avatar: '',
+        time: Date.now()
+      });
+      if (this.giftHistory.length > 20) this.giftHistory = this.giftHistory.slice(0, 20);
+    } else if (action === 'clear_gift_history') {
+      this.giftHistory = [];
+    } else if (action === 'running_style' && opts.style && typeof opts.style === 'object') {
+      const rs = opts.style;
+      const cur = tg.runningGifterStyle;
+      tg.runningGifterStyle = {
+        ...cur,
+        speedPxPerSec: Math.max(20, Math.min(400, Number(rs.speedPxPerSec ?? cur.speedPxPerSec) || 100)),
+        repeatGap: Math.max(0, Math.min(300, Number(rs.repeatGap ?? cur.repeatGap) ?? 80)),
+        direction: ['left', 'right'].includes(rs.direction) ? rs.direction : (cur.direction || 'left'),
+        shortBehavior: ['scroll', 'static_center', 'static_left'].includes(rs.shortBehavior) ? rs.shortBehavior : (cur.shortBehavior || 'scroll'),
+        bgColor: String(rs.bgColor || cur.bgColor || '#5f9ea0'),
+        bgOpacity: Math.max(0, Math.min(100, Number(rs.bgOpacity ?? cur.bgOpacity) ?? 100)),
+        paddingY: Math.max(0, Math.min(60, Number(rs.paddingY ?? cur.paddingY) ?? 10)),
+        borderRadius: Math.max(0, Math.min(40, Number(rs.borderRadius ?? cur.borderRadius) ?? 0)),
+        fontFamily: String(rs.fontFamily || cur.fontFamily || 'Roboto'),
+        textColor: String(rs.textColor || cur.textColor || '#ffffff'),
+        fontSize: Math.max(10, Math.min(64, Number(rs.fontSize ?? cur.fontSize) || 24)),
+        fontWeight: Math.max(400, Math.min(900, Number(rs.fontWeight ?? cur.fontWeight) || 700)),
+        letterSpacing: Math.max(-2, Math.min(20, Number(rs.letterSpacing ?? cur.letterSpacing) ?? 0)),
+        limit: Math.max(1, Math.min(20, Number(rs.limit ?? cur.limit) || 10)),
+        prefix: String(rs.prefix !== undefined ? rs.prefix : (cur.prefix || '')).slice(0, 40),
+        separator: String(rs.separator !== undefined ? rs.separator : (cur.separator || '|')).slice(0, 8) || '|',
+        coinLabel: String(rs.coinLabel !== undefined ? rs.coinLabel : (cur.coinLabel || 'Coin')).slice(0, 16) || 'Coin',
+        avatarShape: ['rounded', 'circle'].includes(rs.avatarShape) ? rs.avatarShape : (cur.avatarShape || 'rounded'),
+        showRank: rs.showRank !== undefined ? Boolean(rs.showRank) : cur.showRank !== false,
+        showAvatar: rs.showAvatar !== undefined ? Boolean(rs.showAvatar) : cur.showAvatar !== false,
+        showCoins: rs.showCoins !== undefined ? Boolean(rs.showCoins) : cur.showCoins !== false
+      };
+    } else if (action === 'reset_running_style') {
+      tg.runningGifterStyle = { ...DEFAULT_WIDGETS_STATE.topGifter.runningGifterStyle };
+    } else if (action === 'test') {
+      const samples = [
+        { user: 'Andi', coins: 128500, gifts: 24, avatar: '' },
+        { user: 'Budi', coins: 42000, gifts: 11, avatar: '' },
+        { user: 'Citra', coins: 15000, gifts: 7, avatar: '' },
+        { user: 'Dewa', coins: 5000, gifts: 3, avatar: '' }
+      ];
+      const todayKey = this._dateKey(Date.now());
+      if (!tg.daily[todayKey]) tg.daily[todayKey] = {};
+      for (const s of samples) {
+        const curRt = this.giftersMap.get(s.user) || { user: s.user, coins: 0, gifts: 0, avatar: '' };
+        curRt.coins = Math.max(curRt.coins, s.coins);
+        curRt.gifts = Math.max(curRt.gifts, s.gifts);
+        this.giftersMap.set(s.user, curRt);
+
+        const curDay = tg.daily[todayKey][s.user] || { user: s.user, coins: 0, gifts: 0, avatar: '' };
+        curDay.coins = Math.max(curDay.coins, s.coins);
+        curDay.gifts = Math.max(curDay.gifts, s.gifts);
+        tg.daily[todayKey][s.user] = curDay;
+      }
+      const meta = this._lookupGiftMeta(5655);
+      this.giftHistory.unshift({
+        user: 'Andi',
+        giftName: meta?.name || 'Rose',
+        giftId: 5655,
+        giftImage: meta?.image || '',
+        coins: 128500,
+        repeatCount: 1,
+        avatar: '',
+        time: Date.now()
+      });
+      if (this.giftHistory.length > 20) this.giftHistory = this.giftHistory.slice(0, 20);
+    } else if (action === 'reset') {
+      this.giftersMap.clear();
+      if (tg.dataSource !== 'realtime' || opts.all) {
+        tg.daily = {};
+      }
+    }
+
+    this.saveConfig();
+    this._broadcastState('topGifter');
+    return {
+      topGifter: tg,
+      leaderboard: this.getLeaderboard(),
+      giftHistory: this.giftHistory.slice(0, 20)
+    };
   }
 
   controlCoinJar(action = 'config', opts = {}) {
@@ -878,6 +1299,122 @@ class WidgetManager {
     this.saveConfig();
     this._broadcastState('records');
     return { records: this.state.records, lastX: this.state.lastX, giftCounters: this.state.giftCounters };
+  }
+
+  controlGiftGallery({
+    action,
+    style,
+    id,
+    giftId,
+    title,
+    target,
+    baseTarget,
+    current,
+    delta,
+    onComplete,
+    effectId,
+    actionId,
+    triggerMode,
+    items
+  } = {}) {
+    if (!this.state.giftGallery) {
+      this.state.giftGallery = JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftGallery));
+    }
+    const gg = this.state.giftGallery;
+    if (!gg.style) gg.style = { ...DEFAULT_WIDGETS_STATE.giftGallery.style };
+    if (!Array.isArray(gg.items)) gg.items = [];
+
+    if (action === 'style' && style && typeof style === 'object') {
+      gg.style = {
+        ...gg.style,
+        fontFamily: String(style.fontFamily || gg.style.fontFamily || 'Luckiest Guy'),
+        fontSize: Math.max(10, Math.min(72, Number(style.fontSize ?? gg.style.fontSize) || 28)),
+        lineGap: Math.max(0, Math.min(150, Number(style.lineGap ?? gg.style.lineGap) ?? 12)),
+        colGap: Math.max(0, Math.min(150, Number(style.colGap ?? gg.style.colGap) ?? 12)),
+        giftSize: Math.max(24, Math.min(160, Number(style.giftSize ?? gg.style.giftSize) || 72)),
+        letterSpacing: Math.max(-2, Math.min(20, Number(style.letterSpacing ?? gg.style.letterSpacing) ?? 1)),
+        titleOffsetY: Math.max(-50, Math.min(200, Number(style.titleOffsetY ?? gg.style.titleOffsetY) ?? 100)),
+        counterOffsetY: Math.max(-50, Math.min(250, Number(style.counterOffsetY ?? gg.style.counterOffsetY) ?? 130)),
+        titleColor: String(style.titleColor || gg.style.titleColor || '#ffffff'),
+        counterColor: String(style.counterColor || gg.style.counterColor || '#facc15'),
+        showGiftImage: style.showGiftImage !== undefined ? Boolean(style.showGiftImage) : gg.style.showGiftImage !== false,
+        showCounter: style.showCounter !== undefined ? Boolean(style.showCounter) : gg.style.showCounter !== false,
+        layoutMode: ['grid', 'horizontal', 'vertical'].includes(style.layoutMode) ? style.layoutMode : (gg.style.layoutMode || 'grid'),
+        columns: Math.max(1, Math.min(10, Number(style.columns ?? gg.style.columns) || 2)),
+        rows: Math.max(0, Math.min(10, Number(style.rows ?? gg.style.rows) ?? 0)),
+        giftOpacity: Math.max(10, Math.min(100, Number(style.giftOpacity ?? gg.style.giftOpacity) || 90))
+      };
+    } else if (action === 'reset_style') {
+      gg.style = { ...DEFAULT_WIDGETS_STATE.giftGallery.style };
+    } else if (action === 'add' && giftId) {
+      const normalized = this._normalizeGalleryItem({
+        id: id || `gg_${Date.now()}`,
+        giftId,
+        title,
+        current,
+        target,
+        baseTarget: baseTarget || target,
+        onComplete,
+        hidden: false,
+        effectId,
+        actionId,
+        triggerMode
+      }, gg.items.length);
+      gg.items.push(normalized);
+    } else if (action === 'update' && id) {
+      const idx = gg.items.findIndex(it => it.id === id);
+      if (idx >= 0) {
+        const curItem = gg.items[idx];
+        const nextGiftId = giftId !== undefined ? giftId : curItem.giftId;
+        const giftChanged = String(nextGiftId) !== String(curItem.giftId);
+        const meta = this._lookupGiftMeta(nextGiftId);
+        const nextTarget = target !== undefined ? Math.max(1, Number(target) || 1) : curItem.target;
+        const nextCurrent = current !== undefined ? Math.max(0, Number(current) || 0) : curItem.current;
+        const nextOnComplete = onComplete !== undefined ? onComplete : curItem.onComplete;
+        gg.items[idx] = this._normalizeGalleryItem({
+          ...curItem,
+          giftId: nextGiftId,
+          ...(giftChanged && meta ? { giftName: meta.name, giftImage: meta.image, giftCoins: meta.coins } : {}),
+          title: title !== undefined ? (String(title).trim() || curItem.title) : curItem.title,
+          target: nextTarget,
+          baseTarget: target !== undefined ? nextTarget : curItem.baseTarget,
+          current: nextCurrent,
+          onComplete: nextOnComplete,
+          hidden: nextOnComplete === 'hide' && nextCurrent >= nextTarget ? Boolean(curItem.hidden) : false,
+          effectId: effectId !== undefined ? effectId : curItem.effectId,
+          actionId: actionId !== undefined ? actionId : curItem.actionId,
+          triggerMode: triggerMode !== undefined ? triggerMode : curItem.triggerMode
+        }, idx);
+      }
+    } else if (action === 'delete' && id) {
+      gg.items = gg.items.filter(it => it.id !== id);
+    } else if ((action === 'inc' || action === 'dec' || action === 'set' || action === 'reset') && id) {
+      const item = gg.items.find(it => it.id === id);
+      if (item) {
+        if (action === 'inc') item.current = Math.max(0, (Number(item.current) || 0) + (Number(delta) || 1));
+        else if (action === 'dec') {
+          item.current = Math.max(0, (Number(item.current) || 0) - (Number(delta) || 1));
+          if (item.current < (Number(item.target) || 1)) item.hidden = false;
+        } else if (action === 'set') {
+          item.current = Math.max(0, Number(current) || 0);
+          if (item.current < (Number(item.target) || 1)) item.hidden = false;
+        } else if (action === 'reset') {
+          item.current = 0;
+          item.hidden = false;
+        }
+      }
+    } else if (action === 'replace_all' && Array.isArray(items)) {
+      gg.items = items.map((it, idx) => this._normalizeGalleryItem(it, idx));
+    } else if (action === 'reset_all_counts') {
+      for (const item of gg.items) {
+        item.current = 0;
+        item.hidden = false;
+      }
+    }
+
+    this.saveConfig();
+    this._broadcastState('giftGallery');
+    return this.getState().giftGallery;
   }
 
   updateScreenConfig(screenId, updates = {}) {
@@ -921,11 +1458,42 @@ class WidgetManager {
     const rep = Number(repeatCount) || 1;
     const now = Date.now();
 
-    // Update leaderboard
-    const prev = this.giftersMap.get(user) || { user, coins: 0, gifts: 0 };
+    // Update leaderboard & daily Top Gifter history
+    const prev = this.giftersMap.get(user) || { user, coins: 0, gifts: 0, avatar: '' };
     prev.coins += c;
     prev.gifts += rep;
+    if (avatar) prev.avatar = avatar;
     this.giftersMap.set(user, prev);
+
+    if (!this.state.topGifter) {
+      this.state.topGifter = JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.topGifter));
+    }
+    if (!this.state.topGifter.daily || typeof this.state.topGifter.daily !== 'object') {
+      this.state.topGifter.daily = {};
+    }
+    const todayKey = this._dateKey(now);
+    if (!this.state.topGifter.daily[todayKey]) {
+      this.state.topGifter.daily[todayKey] = {};
+    }
+    const dayEntry = this.state.topGifter.daily[todayKey][user] || { user, coins: 0, gifts: 0, avatar: '' };
+    dayEntry.coins += c;
+    dayEntry.gifts += rep;
+    if (avatar) dayEntry.avatar = avatar;
+    this.state.topGifter.daily[todayKey][user] = dayEntry;
+    this._pruneDailyGifters();
+
+    const giftMeta = this._lookupGiftMeta(giftId);
+    this.giftHistory.unshift({
+      user,
+      giftName: giftName || giftMeta?.name || 'Gift',
+      giftId,
+      giftImage: giftMeta?.image || '',
+      coins: c,
+      repeatCount: rep,
+      avatar: avatar || '',
+      time: now
+    });
+    if (this.giftHistory.length > 20) this.giftHistory = this.giftHistory.slice(0, 20);
 
     // Update Last X & Records
     this.state.lastX.gifter = { user, giftName, giftId, coins: c, repeatCount: rep, avatar, time: now };
@@ -941,6 +1509,71 @@ class WidgetManager {
       for (const slot of this.state.giftCounters || []) {
         if (slot.enabled && String(slot.giftId) === String(giftId)) {
           slot.count = (Number(slot.count) || 0) + rep;
+        }
+      }
+      // Update Gift Gallery items & fire linked interactions
+      if (Array.isArray(this.state.giftGallery?.items)) {
+        const fireGalleryInteraction = (item) => {
+          if (item.effectId && item.effectId !== '__none__') {
+            this.triggerEffect(item.effectId, user, 'gift_gallery', {
+              giftId,
+              giftName,
+              coins: c,
+              repeatCount: rep,
+              galleryTitle: item.title
+            });
+          }
+          if (item.actionId) {
+            this.triggerAction(item.actionId, {
+              user,
+              giftId,
+              giftName,
+              coins: c,
+              repeatCount: rep,
+              galleryTitle: item.title,
+              source: 'gift_gallery'
+            });
+          }
+        };
+
+        for (const item of this.state.giftGallery.items) {
+          if (String(item.giftId) === String(giftId)) {
+            const prev = Number(item.current) || 0;
+            const target = Math.max(1, Number(item.target) || 50);
+            const next = prev + rep;
+
+            if (item.triggerMode === 'every_gift') {
+              fireGalleryInteraction(item);
+            }
+
+            const reachedNow = prev < target && next >= target;
+            if (reachedNow) {
+              if (item.triggerMode !== 'every_gift') {
+                fireGalleryInteraction(item);
+              }
+              if (item.onComplete === 'reset') {
+                item.current = next >= target ? (next % target) : next;
+              } else if (item.onComplete === 'double') {
+                item.current = next;
+                item.target = target * 2;
+              } else if (item.onComplete === 'add_target') {
+                item.current = next;
+                item.target = target + Math.max(1, Number(item.baseTarget) || target);
+              } else if (item.onComplete === 'hide') {
+                item.current = next;
+                item.hidden = true;
+              } else {
+                item.current = next;
+              }
+            } else if (item.onComplete === 'reset' && next >= target) {
+              if (item.triggerMode !== 'every_gift') {
+                fireGalleryInteraction(item);
+              }
+              item.current = next % target;
+            } else {
+              item.current = next;
+            }
+          }
         }
       }
     }
@@ -1042,10 +1675,18 @@ class WidgetManager {
     this.likersMap.set(user, prev);
 
     this.state.lastX.like = { user, count: c, avatar, time: Date.now() };
-    if (this.state.likeathon?.active) {
-      this.state.likeathon.scores[user] = (Number(this.state.likeathon.scores[user]) || 0) + c;
-      this._broadcastState('likeathon');
+    if (!this.state.likeathon) {
+      this.state.likeathon = JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.likeathon));
     }
+    if (!this.state.likeathon.scores) this.state.likeathon.scores = {};
+    if (!this.state.likeathon.avatars) this.state.likeathon.avatars = {};
+    this.state.likeathon.scores[user] = (Number(this.state.likeathon.scores[user]) || 0) + c;
+    if (avatar) this.state.likeathon.avatars[user] = avatar;
+
+    this.likeHistory.unshift({ user, count: c, avatar, time: Date.now() });
+    if (this.likeHistory.length > 10) this.likeHistory.length = 10;
+
+    this._broadcastState('likeathon');
 
     this._incrementGoal('likes', c, user);
 

@@ -1,0 +1,135 @@
+{
+  "id": "chaos-mode",
+  "name": "Chaos Mode (Hardcore)",
+  "gameId": "BallPicker",
+  "description": "Mode rusuh penuh troll & hujan bola untuk stream intensitas tinggi",
+  "giftMappings": [
+    {
+      "id": "chaos_1",
+      "enabled": true,
+      "label": "Rose -> Hujan 200 Bola",
+      "giftId": 5655,
+      "effectId": "ball_rain",
+      "params": { "count": 200 }
+    },
+    {
+      "id": "chaos_2",
+      "enabled": true,
+      "label": "Finger Heart -> Tumpahkan Tas!",
+      "giftId": 5487,
+      "effectId": "spill_bag"
+    },
+    {
+      "id": "chaos_3",
+      "enabled": true,
+      "label": "Rosa -> Kamera Pusing",
+      "giftId": 8913,
+      "effectId": "dizzy_camera"
+    },
+    {
+      "id": "chaos_4",
+      "enabled": true,
+      "label": "Doughnut -> Layar Gelap + Lepas Alat",
+      "giftId": 5879,
+      "effectId": "screen_blackout"
+    },
+    {
+      "id": "chaos_5",
+      "enabled": true,
+      "label": "Confetti -> Pulang ke Base",
+      "giftId": 5585,
+      "effectId": "teleport_home"
+    },
+    {
+      "id": "chaos_6",
+      "enabled": true,
+      "label": "Hand Heart -> Reset Progress",
+      "giftId": 5660,
+      "effectId": "reset_progress"
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "chaos_coin_1",
+      "minCoins": 1,
+      "maxCoins": 9,
+      "effectId": "ball_rain",
+      "enabled": true
+    },
+    {
+      "id": "chaos_coin_2",
+      "minCoins": 10,
+      "maxCoins": 99,
+      "effectId": "dizzy_camera",
+      "enabled": true
+    },
+    {
+      "id": "chaos_coin_3",
+      "minCoins": 100,
+      "maxCoins": 999999,
+      "effectId": "teleport_home",
+      "enabled": true
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "follow",
+      "effectId": "ball_explosion",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "super_launch",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "ball_explosion",
+      "enabled": true
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 50,
+          "effectId": "ball_rain",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [
+    {
+      "command": "!pusing",
+      "effectId": "dizzy_camera",
+      "cooldown": 20,
+      "enabled": true
+    },
+    {
+      "command": "!buta",
+      "effectId": "screen_blackout",
+      "cooldown": 25,
+      "enabled": true
+    },
+    {
+      "command": "!tumpah",
+      "effectId": "spill_bag",
+      "cooldown": 30,
+      "enabled": true
+    }
+  ],
+  "donationTiers": [
+    {
+      "minAmount": 10000,
+      "effectId": "spill_bag",
+      "label": "Donasi Rp 10.000+",
+      "enabled": true
+    },
+    {
+      "minAmount": 50000,
+      "effectId": "reset_progress",
+      "label": "Donasi Rp 50.000+ (RESET)",
+      "enabled": true
+    }
+  ]
+}

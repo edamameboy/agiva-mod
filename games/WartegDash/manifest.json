@@ -1,0 +1,267 @@
+{
+  "id": "WartegDash",
+  "name": "Warteg Padang Dash (Roblox)",
+  "icon": "🍛",
+  "category": "Roblox Relay (ZimaOS)",
+  "driver": "ws-mod",
+  "inputMethod": "sendinput",
+  "targetProcess": "RobloxPlayerBeta.exe",
+  "modFolder": "mod-src-wartegdash",
+  "httpBridge": {
+    "enabled": true,
+    "url": "http://192.168.18.50:7036/trigger_effect",
+    "tokenHeader": "supertoken",
+    "token": "agiva_warteg_prod_2026"
+  },
+  "description": "Game interaktif Roblox Warteg & RM Padang: viewer ketik join [username] untuk pakai avatar Roblox asli, 250 Likes masuk antrean, Gift >= 5 koin potong antrean langsung isi meja kosong, plus buff/chaos TikTok Live.",
+  "effects": {
+    "join_avatar": {
+      "id": "join_avatar",
+      "label": "🪪 Join: Daftar Avatar Roblox",
+      "description": "Viewer mengetik join [username] untuk mendaftarkan avatar Roblox asli mereka",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "like_progress": {
+      "id": "like_progress",
+      "label": "❤️ Like: +Progress (250 = Antre)",
+      "description": "Mengakumulasi tap-tap Like per viewer; setiap 250 Likes otomatis masuk antrean warteg",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "potong_antrean": {
+      "id": "potong_antrean",
+      "label": "⚡ Gift 5+ Koin: Potong Antrean!",
+      "description": "Gift minimal 5 koin langsung memotong antrean / mengisi meja kosong dengan badge prioritas",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "nambah_pesanan": {
+      "id": "nambah_pesanan",
+      "label": "🍛 Gift: Nambah Pesanan (Tanpa Antre)",
+      "description": "Viewer yang sudah duduk langsung pesan makanan/minuman tambahan tanpa perlu antre ulang (bonus combo)",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spam_pembeli": {
+      "id": "spam_pembeli",
+      "label": "🧑 1-Coin: Pembeli Masuk",
+      "description": "Memasukkan pembeli baru bernamakan viewer ke antrean warteg (1–4 koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spam_tumpah_kuah": {
+      "id": "spam_tumpah_kuah",
+      "label": "💦 1-Coin: Kuah Tumpah",
+      "description": "Menumpahkan genangan kuah di lantai warteg yang memperlambat pelayan (1–5x sesuai koin)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "like_antrean": {
+      "id": "like_antrean",
+      "label": "❤️ 250 Likes: Masuk Antrean",
+      "description": "Memasukkan viewer ke antrean warteg menggunakan avatar Roblox terdaftar (jika ada)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "follow_pelanggan_vip": {
+      "id": "follow_pelanggan_vip",
+      "label": "👑 Follow: Pelanggan VIP",
+      "description": "Menghadirkan Pelanggan VIP bermahkota emas (bayaran 3x lipat) ke warteg",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "share_es_teh": {
+      "id": "share_es_teh",
+      "label": "🧊 Share: Traktir Es Teh",
+      "description": "Membagikan Es Teh gratis ke seluruh meja untuk mengisi ulang bar kesabaran pembeli",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "repost_pelayan_bantu": {
+      "id": "repost_pelayan_bantu",
+      "label": "🧑‍🍳 Repost: Pelayan Bantu (15s)",
+      "description": "Memanggil asisten pelayan ekstra bernamakan viewer selama 15 detik",
+      "category": "player",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "turbo_masak": {
+      "id": "turbo_masak",
+      "label": "⚡ Turbo Masak 2x (15s)",
+      "description": "Kecepatan jalan, masak, dan bersih-bersih seluruh pelayan naik 2x selama 15 detik",
+      "category": "player",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "sapu_bersih": {
+      "id": "sapu_bersih",
+      "label": "🧹 Sapu Bersih Lantai",
+      "description": "Gelombang pembersihan instan yang menyapu bersih semua kuah tumpah, piring kotor, dan tikus",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "sultan_traktir": {
+      "id": "sultan_traktir",
+      "label": "💸 Sultan Traktir Semua Meja",
+      "description": "Melayani dan melunasi semua pembeli yang sedang duduk sekaligus dengan bonus tip sultan",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "bonus_rating": {
+      "id": "bonus_rating",
+      "label": "⭐ Food Vlogger Review (+Rating)",
+      "description": "Food vlogger memberi review bintang 5 (+1.0 Rating & +Rp 50.000 Omzet)",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "rombongan_ojol": {
+      "id": "rombongan_ojol",
+      "label": "🛵 Serbuan Rombongan Ojol",
+      "description": "Memanggil 5 driver ojol sekaligus yang membanjiri antrean dengan pesanan cepat",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "tikus_dapur": {
+      "id": "tikus_dapur",
+      "label": "🐭 Serangan Tikus Dapur (12s)",
+      "description": "Memunculkan tikus-tikus nakal yang menurunkan rating (-0.35★ + berkala) dan membuat kesabaran pembeli turun 2x lebih cepat selama 12 detik",
+      "category": "chaos",
+      "duration": 12000,
+      "driver": "ws-mod"
+    },
+    "kompor_mati": {
+      "id": "kompor_mati",
+      "label": "🔥 Gas Habis! Kompor Mati (10s)",
+      "description": "Kompor padam selama 10 detik sehingga lauk tidak bisa dimasak/diambil sementara",
+      "category": "chaos",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "preman_palak": {
+      "id": "preman_palak",
+      "label": "🕶️ Preman Palak Kasir",
+      "description": "Preman mengambil 20% omzet kasir saat ini dan membuat lantai kotor",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "mati_lampu": {
+      "id": "mati_lampu",
+      "label": "💡 Mati Lampu / PLN Padam (10s)",
+      "description": "Listrik warteg padam selama 10 detik: ruangan gelap (hanya lampu darurat) & gerak pelayan melambat",
+      "category": "chaos",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "kucing_curi_lauk": {
+      "id": "kucing_curi_lauk",
+      "label": "🐈 Kucing Kampung Curi Lauk",
+      "description": "Kucing oren menerobos masuk dan mencuri lauk di meja (potong omzet & pembeli pesan ulang)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "rush_hour": {
+      "id": "rush_hour",
+      "label": "🔥 Jam Makan Siang / Rush Hour (20s)",
+      "description": "Serbuan jam makan siang selama 20 detik dengan bayaran 2x lipat setiap sajian!",
+      "category": "economy",
+      "duration": 20000,
+      "driver": "ws-mod"
+    },
+    "tambah_karyawan": {
+      "id": "tambah_karyawan",
+      "label": "👨‍🍳 Rekrut Karyawan Tetap",
+      "description": "Merekrut karyawan warteg permanen (+1 staf, maks 6) pakai avatar viewer jika terdaftar",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "pecat_karyawan": {
+      "id": "pecat_karyawan",
+      "label": "🚫 Pecat Karyawan",
+      "description": "Memecat 1 karyawan/asisten keluar dari warteg (jika kosong memicu Chef Mogok Kerja 5s)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "kotorin_lantai": {
+      "id": "kotorin_lantai",
+      "label": "🗑️ Kotorin Lantai (Sampah & Lumpur)",
+      "description": "Mengotori lantai warteg dengan 4 tumpukan sampah & lumpur yang memperlambat pelayan dan menurunkan rating (-0.15★)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "borong_warteg": {
+      "id": "borong_warteg",
+      "label": "🏆 Borong Warteg! (100% Omzet)",
+      "description": "Sultan memborong habis warteg — langsung menuntaskan target omzet shift (+1 WIN)!",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "warteg_bangkrut": {
+      "id": "warteg_bangkrut",
+      "label": "💥 PPKM / Tutup Paksa (Reset)",
+      "description": "Shift dibubarkan paksa: omzet kembali ke Rp 0 dan WIN berkurang 1",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "gacha": {
+      "id": "gacha",
+      "label": "🎰 Gacha Roda Warteg!",
+      "description": "Animasi Gacha Spin di layar sebelum memicu buff OP atau chaos acak di warteg",
+      "category": "gacha",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_add": {
+      "id": "win_add",
+      "label": "➕ WIN +1",
+      "description": "Menambah skor WIN shift sebanyak +1 secara manual",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_sub": {
+      "id": "win_sub",
+      "label": "➖ WIN -1",
+      "description": "Mengurangi skor WIN shift sebanyak -1 secara manual",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "target_add": {
+      "id": "target_add",
+      "label": "🎯 Target WIN +1",
+      "description": "Menambah target WIN challenge sebanyak +1",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_reset": {
+      "id": "win_reset",
+      "label": "🔄 Reset WIN Counter",
+      "description": "Mereset WIN counter kembali ke 0/0",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    }
+  }
+}

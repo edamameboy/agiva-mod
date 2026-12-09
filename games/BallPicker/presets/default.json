@@ -1,0 +1,290 @@
+{
+  "id": "default",
+  "name": "Default (Standard)",
+  "gameId": "BallPicker",
+  "description": "Preset standar interaktif untuk BALL PICKER - Clean Up the Golf Yard",
+  "giftMappings": [
+    {
+      "id": "tier_1",
+      "label": "Rose -> Hujan Bola",
+      "giftId": 5655,
+      "effectId": "ball_rain",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_2",
+      "label": "TikTok -> Turbo Speed",
+      "giftId": 5269,
+      "effectId": "speed_boost",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_3",
+      "label": "Heart Me -> Gacha Spin",
+      "giftId": 7934,
+      "effectId": "gacha",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_4",
+      "label": "Finger Heart -> Ledakan Bola",
+      "giftId": 5487,
+      "effectId": "ball_explosion",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_5",
+      "label": "Rosa -> Tumpahkan Tas!",
+      "giftId": 8913,
+      "effectId": "spill_bag",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_6",
+      "label": "Perfume -> Teleport Acak",
+      "giftId": 5658,
+      "effectId": "random_teleport",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_7",
+      "label": "Doughnut -> Hujan Bola Emas",
+      "giftId": 5879,
+      "effectId": "gold_ball_rain",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_8",
+      "label": "Confetti -> Lempar Golf Cart",
+      "giftId": 5585,
+      "effectId": "cart_eject",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_9",
+      "label": "Hand Heart -> Force Close",
+      "giftId": 5660,
+      "effectId": "force_close",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_10",
+      "label": "New Gift Tier",
+      "giftId": 5655,
+      "effectId": "__none__",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "act_mwmwm5ph",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "coin_1",
+      "minCoins": 1,
+      "maxCoins": 9,
+      "effectId": "ball_rain",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_2",
+      "minCoins": 10,
+      "maxCoins": 49,
+      "effectId": "ball_explosion",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_3",
+      "minCoins": 50,
+      "maxCoins": 999999,
+      "effectId": "spill_bag",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "follow",
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "super_vacuum",
+      "enabled": true
+    },
+    {
+      "eventType": "repost",
+      "effectId": "gold_ball_rain",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "gacha",
+      "enabled": true
+    },
+    "member": {
+      "effectId": "add_money",
+      "enabled": false
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 100,
+          "effectId": "ball_rain",
+          "enabled": true
+        },
+        {
+          "count": 500,
+          "effectId": "ball_explosion",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [
+    {
+      "command": "!lompat",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 15,
+      "userCooldown": 30,
+      "effectId": "auto_jump",
+      "enabled": true
+    },
+    {
+      "command": "!ledak",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 20,
+      "userCooldown": 30,
+      "effectId": "ball_explosion",
+      "enabled": true
+    },
+    {
+      "command": "!sedot",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 20,
+      "userCooldown": 30,
+      "effectId": "super_vacuum",
+      "enabled": true
+    },
+    {
+      "command": "!tp",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 30,
+      "userCooldown": 30,
+      "effectId": "random_teleport",
+      "enabled": true
+    }
+  ],
+  "donationTiers": [
+    {
+      "label": "Donasi Rp 10.000+",
+      "minAmount": 10000,
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 25.000+",
+      "minAmount": 25000,
+      "effectId": "spill_bag",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 50.000+ (Badai Bola)",
+      "minAmount": 50000,
+      "effectId": "ball_rain",
+      "enabled": true
+    }
+  ]
+}

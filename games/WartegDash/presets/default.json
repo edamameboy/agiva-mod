@@ -1,0 +1,398 @@
+{
+  "id": "default",
+  "name": "Default (Avatar Join + 250 Likes + 5 Coin Cut)",
+  "gameId": "WartegDash",
+  "description": "Viewer ketik join [username] untuk avatar Roblox asli, 250 Likes masuk antrean, Gift >= 5 koin potong antrean / langsung isi meja kosong",
+  "giftMappings": [
+    {
+      "id": "tier_1",
+      "label": "Rose -> 1-Coin: Pembeli Masuk",
+      "giftId": 1444192,
+      "effectId": "spam_pembeli",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": true,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_2",
+      "label": "TikTok -> 1-Coin: Kuah Tumpah",
+      "giftId": 5655,
+      "effectId": "spam_tumpah_kuah",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": true,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_3",
+      "label": "Finger Heart (5 Koin) -> Potong Antrean!",
+      "giftId": 5487,
+      "effectId": "potong_antrean",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_4",
+      "label": "Heart Me -> Gacha Roda Warteg!",
+      "giftId": 7934,
+      "effectId": "gacha",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_5",
+      "label": "GG -> Sapu Bersih Lantai",
+      "giftId": 6064,
+      "effectId": "sapu_bersih",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_6",
+      "label": "Doughnut -> Serbuan Rombongan Ojol",
+      "giftId": 5879,
+      "effectId": "rombongan_ojol",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_7",
+      "label": "Rosa -> Serangan Tikus Dapur (12s)",
+      "giftId": 8913,
+      "effectId": "tikus_dapur",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_8",
+      "label": "Perfume -> Turbo Masak 2x (15s)",
+      "giftId": 5658,
+      "effectId": "turbo_masak",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_9",
+      "label": "Hand Heart -> Sultan Traktir Semua Meja",
+      "giftId": 5660,
+      "effectId": "sultan_traktir",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_10",
+      "label": "Confetti -> Gas Habis! Kompor Mati (10s)",
+      "giftId": 5585,
+      "effectId": "kompor_mati",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_11",
+      "label": "Ice Cream Cone -> Nambah Pesanan (Tanpa Antre)",
+      "giftId": 5827,
+      "effectId": "nambah_pesanan",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": true,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_12",
+      "label": "Friendship Necklace -> Kucing Curi Lauk",
+      "giftId": 9947,
+      "effectId": "kucing_curi_lauk",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": true,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_13",
+      "label": "Paper Crane -> Jam Makan Siang (Rush Hour 20s)",
+      "giftId": 5659,
+      "effectId": "rush_hour",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_14",
+      "label": "Little Crown -> Rekrut Karyawan Tetap",
+      "giftId": 6097,
+      "effectId": "tambah_karyawan",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_15",
+      "label": "Cap -> Mati Lampu / PLN Padam (10s)",
+      "giftId": 6104,
+      "effectId": "mati_lampu",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_16",
+      "label": "Hat and Mustache -> Pecat Karyawan",
+      "giftId": 6427,
+      "effectId": "pecat_karyawan",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_17",
+      "label": "Sunglasses -> Kotorin Lantai (Sampah & Lumpur)",
+      "giftId": 5509,
+      "effectId": "kotorin_lantai",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "coin_1",
+      "minCoins": 1,
+      "maxCoins": 4,
+      "effectId": "spam_pembeli",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": false
+    },
+    {
+      "id": "coin_2",
+      "minCoins": 5,
+      "maxCoins": 19,
+      "effectId": "potong_antrean",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": false
+    },
+    {
+      "id": "coin_3",
+      "minCoins": 20,
+      "maxCoins": 49,
+      "effectId": "rombongan_ojol",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": false
+    },
+    {
+      "id": "coin_4",
+      "minCoins": 50,
+      "maxCoins": 199,
+      "effectId": "sultan_traktir",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": false
+    },
+    {
+      "id": "coin_5",
+      "minCoins": 200,
+      "maxCoins": 999999,
+      "effectId": "borong_warteg",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": false
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "like",
+      "effectId": "like_progress",
+      "enabled": true
+    },
+    {
+      "eventType": "follow",
+      "effectId": "follow_pelanggan_vip",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "share_es_teh",
+      "enabled": true
+    },
+    {
+      "eventType": "repost",
+      "effectId": "repost_pelayan_bantu",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "follow_pelanggan_vip",
+      "enabled": true
+    },
+    "member": {
+      "effectId": "bonus_rating",
+      "enabled": false
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 250,
+          "effectId": "like_antrean",
+          "enabled": true
+        },
+        {
+          "count": 500,
+          "effectId": "preman_palak",
+          "enabled": true
+        },
+        {
+          "count": 100,
+          "effectId": "spam_tumpah_kuah",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [
+    {
+      "command": "join",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 0,
+      "userCooldown": 15,
+      "effectId": "join_avatar",
+      "enabled": true
+    },
+    {
+      "command": "!join",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "specificUsers": [],
+      "minGifterLevel": 1,
+      "cooldown": 0,
+      "userCooldown": 15,
+      "effectId": "join_avatar",
+      "enabled": true
+    }
+  ],
+  "donationTiers": [
+    {
+      "label": "Donasi Rp 5.000+ (Gacha Warteg)",
+      "minAmount": 5000,
+      "effectId": "gacha",
+      "enabled": false
+    },
+    {
+      "label": "Donasi Rp 25.000+ (Sultan Traktir)",
+      "minAmount": 25000,
+      "effectId": "sultan_traktir",
+      "enabled": false
+    },
+    {
+      "label": "Donasi Rp 100.000+ (Borong Warteg!)",
+      "minAmount": 100000,
+      "effectId": "borong_warteg",
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,278 @@
+{
+  "id": "BallPicker",
+  "name": "BALL PICKER - Clean Up the Golf Yard",
+  "icon": "⛳",
+  "category": "Unity Mod (BepInEx)",
+  "driver": "ws-mod",
+  "inputMethod": "sendinput",
+  "targetProcess": "BallPicker.exe",
+  "modFolder": "AgivaBallPickerMod",
+  "description": "Clean up thousands of golf balls in the golf yard (BepInEx 5 WebSocket Mod)",
+  "bepinexFolder": "C:\\Users\\PC\\Downloads\\ball golf yard\\BepInEx",
+  "effects": {
+    "ball_rain": {
+      "id": "ball_rain",
+      "label": "Hujan Bola Golf",
+      "description": "Menjatuhkan hujan bola golf di atas kepala player (jumlah otomatis mengikuti koin gift)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "gold_ball_rain": {
+      "id": "gold_ball_rain",
+      "label": "Hujan Bola Emas",
+      "description": "Menjatuhkan hujan bola golf EMAS bernilai tinggi di sekitar player",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "ball_explosion": {
+      "id": "ball_explosion",
+      "label": "Ledakan Bola Golf",
+      "description": "Gelombang kejut meledakkan semua bola golf di sekitar player berterbangan",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "super_vacuum": {
+      "id": "super_vacuum",
+      "label": "Sedot Bola Massal",
+      "description": "Menyedot bola golf dalam radius 9 meter langsung ke tas player",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spill_bag": {
+      "id": "spill_bag",
+      "label": "Tumpahkan Tas!",
+      "description": "Mengosongkan tas player dan menjatuhkan semua bolanya kembali ke tanah",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "clean_current_yard": {
+      "id": "clean_current_yard",
+      "label": "Bersihkan 100% Yard Ini",
+      "description": "Langsung membersihkan 100% seluruh bola di Yard aktif saat ini dan lanjut ke Yard berikutnya",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "rollback_yard": {
+      "id": "rollback_yard",
+      "label": "Mundur ke Yard Sebelumnya",
+      "description": "Mengembalikan progress ke Yard sebelumnya (atau reset Yard 1 ke 0%) dan memunculkan semua bolanya lagi",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "add_money": {
+      "id": "add_money",
+      "label": "Bonus Uang (+$250)",
+      "description": "Menambahkan uang cash ke akun player",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "tax_money": {
+      "id": "tax_money",
+      "label": "Pajak / Potong Uang (-$100)",
+      "description": "Memotong uang player sebesar $100",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "bankrupt": {
+      "id": "bankrupt",
+      "label": "Auto Miskin ($0)",
+      "description": "Menghabiskan seluruh uang player menjadi $0",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "fill_bag": {
+      "id": "fill_bag",
+      "label": "Penuhi Tas Bola",
+      "description": "Mengisi tas player sampai penuh (termasuk peluang bola emas)",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "clear_bag": {
+      "id": "clear_bag",
+      "label": "Kosongkan Tas",
+      "description": "Menghapus seluruh isi tas player",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "speed_boost": {
+      "id": "speed_boost",
+      "label": "Turbo Speed (10s)",
+      "description": "Kecepatan gerak player naik 2.2x selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "slow_curse": {
+      "id": "slow_curse",
+      "label": "Kaki Berat / Slow (8s)",
+      "description": "Gerakan player melambat drastis selama 8 detik",
+      "category": "player",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "auto_jump": {
+      "id": "auto_jump",
+      "label": "Auto Jump (8s)",
+      "description": "Player melompat-lompat otomatis tanpa henti selama 8 detik",
+      "category": "player",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "super_launch": {
+      "id": "super_launch",
+      "label": "Terbang ke Langit",
+      "description": "Melempar player tinggi ke udara",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "god_fly": {
+      "id": "god_fly",
+      "label": "Mode Terbang (10s)",
+      "description": "Mengaktifkan mode terbang bebas (GodFly) selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "random_teleport": {
+      "id": "random_teleport",
+      "label": "Teleport Acak",
+      "description": "Memindahkan player ke titik acak di dalam lapangan golf",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "teleport_home": {
+      "id": "teleport_home",
+      "label": "Pulang ke Base",
+      "description": "Mengembalikan player dan golf cart ke titik awal",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "drop_tool": {
+      "id": "drop_tool",
+      "label": "Lepas & Kunci Alat (5s)",
+      "description": "Memaksa player kembali ke tangan kosong & mengunci alat 5 detik",
+      "category": "player",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "cart_launch": {
+      "id": "cart_launch",
+      "label": "Lempar Golf Cart",
+      "description": "Melontarkan Golf Cart ke udara sambil berputar",
+      "category": "vehicle",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "cart_eject": {
+      "id": "cart_eject",
+      "label": "Tendang dari Cart",
+      "description": "Mengeluarkan paksa player dari Golf Cart lalu melontarkan cart",
+      "category": "vehicle",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spill_cart": {
+      "id": "spill_cart",
+      "label": "Tumpahkan Bola Cart!",
+      "description": "Mengosongkan bak penampung (hopper) Golf Cart dan menjatuhkan semua bolanya ke tanah",
+      "category": "vehicle",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "screen_blackout": {
+      "id": "screen_blackout",
+      "label": "Layar Gelap / Buta (4s)",
+      "description": "Membuat layar gelap total selama 4 detik",
+      "category": "visual",
+      "duration": 4000,
+      "driver": "ws-mod"
+    },
+    "dizzy_camera": {
+      "id": "dizzy_camera",
+      "label": "Kamera Pusing (5s)",
+      "description": "Memutar kamera dan mengacak FOV selama 5 detik",
+      "category": "visual",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "gacha": {
+      "id": "gacha",
+      "label": "Gacha Spin",
+      "description": "Mengundi 1 efek acak (bantuan atau chaos) untuk player",
+      "category": "special",
+      "duration": 3000,
+      "driver": "ws-mod"
+    },
+    "win_add": {
+      "id": "win_add",
+      "label": "Win +1",
+      "description": "Menambahkan +1 ke counter WIN di layar game",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_sub": {
+      "id": "win_sub",
+      "label": "Win -1",
+      "description": "Mengurangi -1 dari counter WIN (bisa sampai minus)",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_target_add": {
+      "id": "win_target_add",
+      "label": "Target Win +1",
+      "description": "Menambahkan +1 ke angka target WIN (misal 0/0 menjadi 0/1)",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_target_sub": {
+      "id": "win_target_sub",
+      "label": "Target Win -1",
+      "description": "Mengurangi -1 dari angka target WIN",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_reset": {
+      "id": "win_reset",
+      "label": "Reset Counter Win (0/0)",
+      "description": "Mengembalikan counter WIN kembali ke 0/0",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reset_progress": {
+      "id": "reset_progress",
+      "label": "Reset Progress",
+      "description": "Menghapus save dan memulai ulang game dari awal",
+      "category": "system",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "force_close": {
+      "id": "force_close",
+      "label": "Force Close",
+      "description": "Menyimpan dan menutup game paksa",
+      "category": "system",
+      "duration": 0,
+      "driver": "ws-mod"
+    }
+  }
+}

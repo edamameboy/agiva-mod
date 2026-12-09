@@ -1,0 +1,563 @@
+{
+  "id": "ResidentEvil4",
+  "name": "Resident Evil 4 Remake (Agiva REFramework)",
+  "icon": "🧟",
+  "category": "REFramework Mod (Lua + Bridge)",
+  "driver": "ws-mod",
+  "inputMethod": "sendinput",
+  "targetProcess": "re4.exe",
+  "modFolder": "mod-src-residentevil4",
+  "httpBridge": {
+    "enabled": true,
+    "url": "http://localhost:8082/trigger_effect",
+    "tokenHeader": "supertoken",
+    "token": "agiva_re4_prod_2026"
+  },
+  "description": "Mod interaktif TikTok Live untuk Resident Evil 4 Remake: spawn musuh/boss dengan nametag viewer 3D, item/senjata, buff paralel, chaos, gacha rolling spin, dan overlay 9:16.",
+  "effects": {
+    "spam_spider": {
+      "id": "spam_spider",
+      "label": "🕷️ 1-Coin: Plaga Spider",
+      "description": "Memunculkan Plaga Spider bernamakan viewer di dekat Leon (1–5x sesuai koin)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spam_mini_hop": {
+      "id": "spam_mini_hop",
+      "label": "🦘 1-Coin: Mini Hop (+3m)",
+      "description": "Mengangkat Leon sedikit (+3m) ke udara tanpa damage fatal",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spam_pesetas": {
+      "id": "spam_pesetas",
+      "label": "🪙 1-Coin: +1.000 Pesetas",
+      "description": "Menambah +1.000 Pesetas per koin (maks 20x per trigger)",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spam_ganado": {
+      "id": "spam_ganado",
+      "label": "🧟 1-Coin: 1x Ganado",
+      "description": "Memunculkan 1 Ganado bernamakan viewer di dekat Leon (1–5x sesuai koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "heal_player": {
+      "id": "heal_player",
+      "label": "❤️ Full Heal HP",
+      "description": "Memulihkan HP Leon hingga penuh secara instan",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "god_mode": {
+      "id": "god_mode",
+      "label": "🛡️ God Mode (10s)",
+      "description": "Leon kebal terhadap semua serangan musuh selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "auto_parry": {
+      "id": "auto_parry",
+      "label": "🔪 Auto Parry & Evade (20s)",
+      "description": "Otomatis menangkis (Parry) dan menghindar (Evade) selama 20 detik",
+      "category": "player",
+      "duration": 20000,
+      "driver": "ws-mod"
+    },
+    "rambo_mode": {
+      "id": "rambo_mode",
+      "label": "🔥 Rambo Mode (10s)",
+      "description": "Full-Auto, Unlimited Ammo, dan Rapid Fire untuk semua senjata selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "superspeed": {
+      "id": "superspeed",
+      "label": "⚡ Turbo Speed 2x (10s)",
+      "description": "Kecepatan jalan dan lari Leon naik 2x selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "invisibility": {
+      "id": "invisibility",
+      "label": "👻 Ghost Mode (15s)",
+      "description": "Leon menghilang dan tak terlihat selama 15 detik",
+      "category": "player",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "freeze_enemies": {
+      "id": "freeze_enemies",
+      "label": "❄️ Za Warudo: Freeze Musuh (8s)",
+      "description": "Membekukan seluruh musuh di sekitar selama 8 detik",
+      "category": "world",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "loot_festival": {
+      "id": "loot_festival",
+      "label": "🎁 Loot Rain 10x (15s)",
+      "description": "Setiap drop item dari musuh/kotak berlipat 10x selama 15 detik",
+      "category": "economy",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "nuke_enemies": {
+      "id": "nuke_enemies",
+      "label": "☢️ Tactical Nuke",
+      "description": "Menghabisi seluruh musuh aktif di area sekitar secara berurutan",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_pesetas": {
+      "id": "give_pesetas",
+      "label": "💰 +10.000 Pesetas",
+      "description": "Menambahkan +10.000 Pesetas ke inventori Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_spinel": {
+      "id": "give_spinel",
+      "label": "💎 +5 Spinel",
+      "description": "Memberikan 5 Spinel ke koper Leon (auto +3.000 Ptas jika penuh)",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_first_aid": {
+      "id": "give_first_aid",
+      "label": "🧴 First Aid Spray",
+      "description": "Memberikan First Aid Spray ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_herb_mixed": {
+      "id": "give_herb_mixed",
+      "label": "🌿 Mixed Herb (G+R+Y)",
+      "description": "Memberikan ramuan lengkap Green+Red+Yellow Herb ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_ammo_handgun": {
+      "id": "give_ammo_handgun",
+      "label": "🔫 Ammo Handgun (+30)",
+      "description": "Memberikan 30 peluru Handgun ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_ammo_shotgun": {
+      "id": "give_ammo_shotgun",
+      "label": "💥 Ammo Shotgun (+10)",
+      "description": "Memberikan 10 peluru Shotgun ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_ammo_rifle": {
+      "id": "give_ammo_rifle",
+      "label": "🎯 Ammo Rifle (+10)",
+      "description": "Memberikan 10 peluru Rifle ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_ammo_smg": {
+      "id": "give_ammo_smg",
+      "label": "🔫 Ammo SMG (+60)",
+      "description": "Memberikan 60 peluru SMG ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_ammo_magnum": {
+      "id": "give_ammo_magnum",
+      "label": "⚡ Ammo Magnum (+5)",
+      "description": "Memberikan 5 peluru Magnum ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_grenade_hand": {
+      "id": "give_grenade_hand",
+      "label": "💣 Hand Grenade",
+      "description": "Memberikan 1 Hand Grenade ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_grenade_flash": {
+      "id": "give_grenade_flash",
+      "label": "✨ Flash Grenade",
+      "description": "Memberikan 1 Flash Grenade ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_grenade_heavy": {
+      "id": "give_grenade_heavy",
+      "label": "💥 Heavy Grenade",
+      "description": "Memberikan 1 Heavy Grenade ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_weapon_red9": {
+      "id": "give_weapon_red9",
+      "label": "🔫 Senjata Red9",
+      "description": "Memberikan pistol Red9 dan langsung meng-equip jika muat di koper",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_weapon_striker": {
+      "id": "give_weapon_striker",
+      "label": "💥 Senjata Striker",
+      "description": "Memberikan shotgun Striker ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_weapon_magnum": {
+      "id": "give_weapon_magnum",
+      "label": "🔫 Broken Butterfly (Magnum)",
+      "description": "Memberikan revolver Magnum Broken Butterfly ke koper Leon",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_weapon_rpg": {
+      "id": "give_weapon_rpg",
+      "label": "🚀 Rocket Launcher (RPG!)",
+      "description": "Memberikan Rocket Launcher langsung ke koper Leon!",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_gold_ganado": {
+      "id": "reward_gold_ganado",
+      "label": "💰 Gold Ganado (Kill = $$$)",
+      "description": "Spawn Ganado berhadiah +10.000 Pesetas saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_medic_zealot": {
+      "id": "reward_medic_zealot",
+      "label": "❤️ Medic Zealot (Kill = Heal)",
+      "description": "Spawn Zealot berhadiah Full Heal saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_ammo_soldier": {
+      "id": "reward_ammo_soldier",
+      "label": "🔫 Ammo Soldier (Kill = Ammo)",
+      "description": "Spawn Soldier berhadiah paket Ammo Handgun & Shotgun saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_ice_ganado": {
+      "id": "reward_ice_ganado",
+      "label": "❄️ Ice Ganado (Kill = Freeze)",
+      "description": "Spawn Ganado yang membekukan semua musuh saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_speed_zealot": {
+      "id": "reward_speed_zealot",
+      "label": "⚡ Speed Zealot (Kill = Speed)",
+      "description": "Spawn Zealot berhadiah Turbo Speed 10s saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_nuke_soldier": {
+      "id": "reward_nuke_soldier",
+      "label": "☢️ Nuke Soldier (Kill = Nuke)",
+      "description": "Spawn Soldier yang memicu Tactical Nuke saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_money_pig": {
+      "id": "reward_money_pig",
+      "label": "🐷 Money Pig (Kill = $$$)",
+      "description": "Spawn Babi Uang berhadiah +10.000 Pesetas saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_health_cow": {
+      "id": "reward_health_cow",
+      "label": "🐮 Health Cow (Kill = Heal)",
+      "description": "Spawn Sapi Heal berhadiah Full Heal saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reward_speed_snake": {
+      "id": "reward_speed_snake",
+      "label": "🐍 Speed Snake (Kill = Speed)",
+      "description": "Spawn Ular Speed berhadiah Turbo Speed 10s saat dibunuh",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "golden_spiders": {
+      "id": "golden_spiders",
+      "label": "🕷️ Golden Spiders (10s)",
+      "description": "Memunculkan Plaga Spider emas berkala selama 10 detik (tiap kill = Pesetas)",
+      "category": "special",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "spawn_ganado": {
+      "id": "spawn_ganado",
+      "label": "🧟 Spawn Ganado",
+      "description": "Memunculkan 1 Ganado Villager bernamakan viewer",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_zealot": {
+      "id": "spawn_zealot",
+      "label": "🧥 Spawn Zealot",
+      "description": "Memunculkan 1 Zealot Cultist bernamakan viewer",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_soldier": {
+      "id": "spawn_soldier",
+      "label": "🪖 Spawn Soldier",
+      "description": "Memunculkan 1 Island Soldier bernamakan viewer",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_dog": {
+      "id": "spawn_dog",
+      "label": "🐺 Spawn Colmillo (Dog)",
+      "description": "Memunculkan 1 anjing mutan Colmillo bernamakan viewer",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_chainsaw": {
+      "id": "spawn_chainsaw",
+      "label": "🪚 Dr. Salvador (Chainsaw)",
+      "description": "Memunculkan Dr. Salvador (Chainsaw) bernamakan viewer!",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_brute": {
+      "id": "spawn_brute",
+      "label": "🔨 Spawn Brute",
+      "description": "Memunculkan 1 Brute berkepala babi bernamakan viewer",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_garrador": {
+      "id": "spawn_garrador",
+      "label": "⚔️ Spawn Garrador",
+      "description": "Memunculkan 1 Garrador (Cakar Besi Buta) bernamakan viewer",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_novistador": {
+      "id": "spawn_novistador",
+      "label": "🦟 Spawn Novistador",
+      "description": "Memunculkan 1 serangga mutan Novistador bernamakan viewer",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_armadura": {
+      "id": "spawn_armadura",
+      "label": "🛡️ Spawn Armadura (Knight)",
+      "description": "Memunculkan 1 ksatria besi Armadura bernamakan viewer",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_regenerador": {
+      "id": "spawn_regenerador",
+      "label": "🧬 Spawn Regenerador",
+      "description": "Memunculkan 1 Regenerador yang menyeramkan bernamakan viewer",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "squad_ganado": {
+      "id": "squad_ganado",
+      "label": "👥 Squad 3x Ganado",
+      "description": "Memunculkan pasukan 3 Ganado sekaligus",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "squad_zealot": {
+      "id": "squad_zealot",
+      "label": "👥 Squad 3x Zealot",
+      "description": "Memunculkan pasukan 3 Zealot sekaligus",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "squad_chainsaw": {
+      "id": "squad_chainsaw",
+      "label": "🪚🚨 TRIO CHAINSAW!",
+      "description": "Memunculkan 3 Dr. Salvador (Chainsaw) sekaligus di dekat Leon!",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_el_gigante": {
+      "id": "spawn_el_gigante",
+      "label": "👹 BOSS: El Gigante",
+      "description": "Memunculkan boss raksasa El Gigante bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_mendez": {
+      "id": "spawn_mendez",
+      "label": "🧔 BOSS: Bitores Mendez",
+      "description": "Memunculkan boss Bitores Mendez bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_verdugo": {
+      "id": "spawn_verdugo",
+      "label": "🦎 BOSS: Verdugo",
+      "description": "Memunculkan boss cepat Verdugo bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_krauser": {
+      "id": "spawn_krauser",
+      "label": "🗡️ BOSS: Jack Krauser",
+      "description": "Memunculkan boss Jack Krauser bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_salazar": {
+      "id": "spawn_salazar",
+      "label": "👑 BOSS: Ramon Salazar",
+      "description": "Memunculkan boss Ramon Salazar bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_saddler": {
+      "id": "spawn_saddler",
+      "label": "👁️ BOSS: Osmund Saddler",
+      "description": "Memunculkan final boss Osmund Saddler bernamakan viewer",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "slow_motion": {
+      "id": "slow_motion",
+      "label": "🐢 Slow Motion Leon (8s)",
+      "description": "Memperlambat gerakan Leon menjadi 0.3x selama 8 detik",
+      "category": "chaos",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "giant_player": {
+      "id": "giant_player",
+      "label": "🗿 Giant Leon 1.4x (15s)",
+      "description": "Memperbesar ukuran tubuh Leon 1.4x selama 15 detik",
+      "category": "chaos",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "mini_player": {
+      "id": "mini_player",
+      "label": "🐜 Mini Leon 0.7x (15s)",
+      "description": "Mengecilkan ukuran tubuh Leon 0.7x selama 15 detik",
+      "category": "chaos",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "wide_fov": {
+      "id": "wide_fov",
+      "label": "👁️ Quake FOV 150° (12s)",
+      "description": "Melebarkan FOV kamera menjadi 150° selama 12 detik",
+      "category": "chaos",
+      "duration": 12000,
+      "driver": "ws-mod"
+    },
+    "sky_drop": {
+      "id": "sky_drop",
+      "label": "🪂 Sky Drop (+15m)",
+      "description": "Melempar Leon 15 meter ke atas langit!",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "rewind_time": {
+      "id": "rewind_time",
+      "label": "⏪ Rewind Time (5s)",
+      "description": "Memutar balik posisi Leon ke jalur 5 detik sebelumnya",
+      "category": "chaos",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "force_hug": {
+      "id": "force_hug",
+      "label": "🫂 Force Hug Ashley",
+      "description": "Teleport Ashley ke Leon dan memicu animasi peluk (jika Ashley ada di map)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "glass_cannon": {
+      "id": "glass_cannon",
+      "label": "💔 1 HP Challenge!",
+      "description": "Menurunkan HP Leon menjadi 1 HP!",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "suicide": {
+      "id": "suicide",
+      "label": "💀 YOU DIED (Instant Death)",
+      "description": "Langsung menjatuhkan HP Leon ke 0 (Game Over / Restart Checkpoint)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "gacha": {
+      "id": "gacha",
+      "label": "🎰 Gacha Spin (Random!)",
+      "description": "Animasi Gacha Spin di layar game sebelum memicu hadiah OP atau chaos acak",
+      "category": "gacha",
+      "duration": 0,
+      "driver": "ws-mod"
+    }
+  }
+}

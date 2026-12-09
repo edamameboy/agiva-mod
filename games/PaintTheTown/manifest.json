@@ -1,0 +1,357 @@
+{
+  "id": "PaintTheTown",
+  "name": "Paint the Town",
+  "icon": "🎨",
+  "category": "Godot 4 Mod",
+  "driver": "ws-mod",
+  "inputMethod": "sendinput",
+  "targetProcess": "PaintTheTown.exe",
+  "modFolder": "agiva_mod",
+  "description": "Cat seluruh kota 3D dari abu-abu menjadi penuh warna (Godot 4.7 WebSocket Mod + Still-Camera Brush)",
+  "effects": {
+    "unpaint_nearby": {
+      "id": "unpaint_nearby",
+      "label": "Hapus Cat Sekitar (Abu-Abu!)",
+      "description": "Menghapus cat objek yang sudah dicat di sekitar player kembali menjadi abu-abu (jumlah otomatis ikut koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "partial_unpaint": {
+      "id": "partial_unpaint",
+      "label": "Hapus Cat Objek (-10%)",
+      "description": "Menghapus sekitar 10% cat pada objek yang sedang dicat atau terdekat menjadi abu-abu (cocok spam 1 koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "unpaint_district": {
+      "id": "unpaint_district",
+      "label": "Reset 1 Distrik Jadi Abu-Abu!",
+      "description": "Menghapus seluruh cat di distrik aktif kembali ke 0% abu-abu!",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "paint_bomb": {
+      "id": "paint_bomb",
+      "label": "Bom Cat Massal",
+      "description": "Meledakkan bom cat di sekitar player yang langsung mewarnai banyak objek sekaligus",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "paint_rain": {
+      "id": "paint_rain",
+      "label": "Hujan Bola Cat",
+      "description": "Menjatuhkan hujan proyektil bola cat dari langit di sekitar player (jumlah ikut koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "complete_nearby_object": {
+      "id": "complete_nearby_object",
+      "label": "Cat Instan 1 Objek (100%)",
+      "description": "Langsung menyelesaikan 100% objek terdekat yang belum selesai dicat",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "complete_current_district": {
+      "id": "complete_current_district",
+      "label": "Selesaikan 100% Distrik Ini",
+      "description": "Menyelesaikan 100% seluruh objek di distrik aktif dan membuka gerbang berikutnya",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "unlock_next_gate": {
+      "id": "unlock_next_gate",
+      "label": "Buka Gerbang Distrik",
+      "description": "Membuka paksa gerbang menuju distrik berikutnya",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "empty_paint_tank": {
+      "id": "empty_paint_tank",
+      "label": "Kuras Tangki Cat (0%)",
+      "description": "Mengosongkan tangki cat alat yang sedang dipakai player",
+      "category": "paint",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "refill_paint_tank": {
+      "id": "refill_paint_tank",
+      "label": "Isi Penuh Tangki Cat",
+      "description": "Mengisi penuh seluruh tangki cat alat milik player",
+      "category": "paint",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "infinite_paint_buff": {
+      "id": "infinite_paint_buff",
+      "label": "Cat Tanpa Batas (15s)",
+      "description": "Cat tidak akan berkurang selama 15 detik",
+      "category": "paint",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "downgrade_to_brush": {
+      "id": "downgrade_to_brush",
+      "label": "Paksa Kuas Kecil (12s)",
+      "description": "Memaksa player memakai kuas kecil (radius 70% lebih kecil dari normal) dan mengunci ganti alat selama 12 detik",
+      "category": "paint",
+      "duration": 12000,
+      "driver": "ws-mod"
+    },
+    "trial_cannon": {
+      "id": "trial_cannon",
+      "label": "Pinjam Meriam Cat (5s)",
+      "description": "Memberikan Meriam Cat (Paint Cannon) sementara selama 5 detik",
+      "category": "paint",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "trial_rainbow_jet": {
+      "id": "trial_rainbow_jet",
+      "label": "Pinjam Rainbow Jet (5s)",
+      "description": "Memberikan alat terkuat Rainbow Jet sementara selama 5 detik",
+      "category": "paint",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "random_tool": {
+      "id": "random_tool",
+      "label": "Ubah Alat Acak (10s)",
+      "description": "Mengubah alat cat player secara acak dari semua 9 alat (termasuk yang belum di-unlock) selama 10 detik",
+      "category": "paint",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "brush_jitter": {
+      "id": "brush_jitter",
+      "label": "Senggol Kuas / Gemetar",
+      "description": "Menyenggol arah kuas secara acak saat mengecat tanpa memutar kamera (cocok spam 1 koin)",
+      "category": "paint",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "drone_turbo_swarm": {
+      "id": "drone_turbo_swarm",
+      "label": "Bonus Pasukan Drone (5s)",
+      "description": "Memanggil +3 Drone pengecat otomatis tambahan selama 5 detik",
+      "category": "paint",
+      "duration": 5000,
+      "driver": "ws-mod"
+    },
+    "drone_shutdown": {
+      "id": "drone_shutdown",
+      "label": "Drone Mogok Kerja (10s)",
+      "description": "Mematikan semua drone pengecat (termasuk bonus drone) selama 10 detik",
+      "category": "paint",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "add_coins": {
+      "id": "add_coins",
+      "label": "Bonus Koin (+500)",
+      "description": "Menambahkan +500 koin ke akun player",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "tax_coins": {
+      "id": "tax_coins",
+      "label": "Pajak Kota (-300 Koin)",
+      "description": "Memotong koin player sebesar 300 koin",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "combo_surge": {
+      "id": "combo_surge",
+      "label": "Combo Surge (+5x)",
+      "description": "Menambah multiplier combo pengecatan secara instan",
+      "category": "economy",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "strip_random_upgrade": {
+      "id": "strip_random_upgrade",
+      "label": "Cabut 1 Level Upgrade",
+      "description": "Menurunkan 1 level upgrade/kemampuan acak milik player",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "speed_boost": {
+      "id": "speed_boost",
+      "label": "Turbo Speed (10s)",
+      "description": "Kecepatan gerak player naik 2.2x selama 10 detik",
+      "category": "player",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "slow_curse": {
+      "id": "slow_curse",
+      "label": "Kaki Kena Lem / Slow (8s)",
+      "description": "Gerakan player melambat drastis menjadi 35% selama 8 detik",
+      "category": "player",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "auto_jump": {
+      "id": "auto_jump",
+      "label": "Auto Jump (8s)",
+      "description": "Player melompat-lompat otomatis tanpa henti selama 8 detik",
+      "category": "player",
+      "duration": 8000,
+      "driver": "ws-mod"
+    },
+    "single_hop": {
+      "id": "single_hop",
+      "label": "Lompat Kejut 1x",
+      "description": "Membuat player melompat 1x secara instan (cocok spam 1 koin)",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "super_launch": {
+      "id": "super_launch",
+      "label": "Terbang ke Langit",
+      "description": "Melontarkan player tinggi ke udara",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "jetpack_overdrive": {
+      "id": "jetpack_overdrive",
+      "label": "Jetpack Gratis (15s)",
+      "description": "Mengaktifkan Jetpack dengan bahan bakar penuh selama 15 detik",
+      "category": "player",
+      "duration": 15000,
+      "driver": "ws-mod"
+    },
+    "random_teleport": {
+      "id": "random_teleport",
+      "label": "Teleport Acak",
+      "description": "Memindahkan player ke lokasi acak di distrik yang sudah terbuka",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "teleport_home": {
+      "id": "teleport_home",
+      "label": "Pulang ke Titik Awal",
+      "description": "Mengembalikan player ke titik awal distrik pertama (Your Street)",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "freeze_player": {
+      "id": "freeze_player",
+      "label": "Bekukan Player (4s)",
+      "description": "Membekukan seluruh kontrol player selama 4 detik",
+      "category": "player",
+      "duration": 4000,
+      "driver": "ws-mod"
+    },
+    "screen_blackout": {
+      "id": "screen_blackout",
+      "label": "Layar Gelap / Mati Lampu (4s)",
+      "description": "Membuat layar gelap total selama 4 detik",
+      "category": "visual",
+      "duration": 4000,
+      "driver": "ws-mod"
+    },
+    "dizzy_camera": {
+      "id": "dizzy_camera",
+      "label": "Kamera Mabuk Cat (6s)",
+      "description": "Memutar kamera, menggoyang FOV, dan memberi efek pusing selama 6 detik",
+      "category": "visual",
+      "duration": 6000,
+      "driver": "ws-mod"
+    },
+    "force_gray_vision": {
+      "id": "force_gray_vision",
+      "label": "Kutukan Dunia Abu-Abu (10s)",
+      "description": "Memaksa mode highlight abu-abu aktif selama 10 detik",
+      "category": "visual",
+      "duration": 10000,
+      "driver": "ws-mod"
+    },
+    "sky_disco": {
+      "id": "sky_disco",
+      "label": "Langit Disko (12s)",
+      "description": "Mengubah langit dan pencahayaan kota menjadi warna-warni disko selama 12 detik",
+      "category": "visual",
+      "duration": 12000,
+      "driver": "ws-mod"
+    },
+    "gacha": {
+      "id": "gacha",
+      "label": "Gacha Spin",
+      "description": "Mengundi 1 efek acak (bantuan atau sabotase) untuk player",
+      "category": "special",
+      "duration": 3000,
+      "driver": "ws-mod"
+    },
+    "win_add": {
+      "id": "win_add",
+      "label": "Win +1 (Next District)",
+      "description": "Menambah +1 WIN, menamatkan distrik aktif, dan langsung pindah ke distrik berikutnya",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_sub": {
+      "id": "win_sub",
+      "label": "Win -1 (Prev District)",
+      "description": "Mengurangi -1 WIN, mereset distrik ke abu-abu, dan mundur ke distrik sebelumnya",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_target_add": {
+      "id": "win_target_add",
+      "label": "Target Win +1",
+      "description": "Menambahkan +1 ke angka target WIN (misal 0/0 menjadi 0/1)",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_target_sub": {
+      "id": "win_target_sub",
+      "label": "Target Win -1",
+      "description": "Mengurangi -1 dari angka target WIN",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "win_reset": {
+      "id": "win_reset",
+      "label": "Reset WIN & Distrik 1",
+      "description": "Mereset counter WIN ke 0/0 dan mengembalikan kota ke Distrik 1 (0% abu-abu)",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reset_progress": {
+      "id": "reset_progress",
+      "label": "Reset Progress (Wipe Save)",
+      "description": "Menghapus save, WIN -1, dan memulai ulang dari Distrik 1 (0% abu-abu)",
+      "category": "system",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "force_close": {
+      "id": "force_close",
+      "label": "Force Close",
+      "description": "Menyimpan dan menutup game paksa",
+      "category": "system",
+      "duration": 0,
+      "driver": "ws-mod"
+    }
+  }
+}

@@ -17,6 +17,7 @@ const gameDetect = require('./gameDetect');
 const webhook = require('./webhook');
 const keystrokeDriver = require('./drivers/keystrokeDriver');
 const rconHttpDriver = require('./drivers/rconHttpDriver');
+const httpBridgeDriver = require('./drivers/httpBridgeDriver');
 const AudioTtsDriver = require('./drivers/audioTtsDriver');
 const WidgetManager = require('./widgets/widgetManager');
 const CompatBridgeServer = require('./drivers/compatBridgeServer');
@@ -102,6 +103,19 @@ function sendToMod(command) {
   }
 }
 
+httpBridgeDriver.configure({
+  hasExternalClientFn: (gameId) => {
+    for (const c of modClients) {
+      if (c.readyState === WebSocket.OPEN && c.gameId === gameId) return true;
+    }
+    return false;
+  }
+});
+httpBridgeDriver.setActiveGame(effectMap.getActiveGameConfig());
+if (currentUsername) {
+  httpBridgeDriver.setAuthUsername(currentUsername).catch(() => {});
+}
+
 // ─── Dashboard WebSocket (Live Updates) & Embedded Multi-Creator Relay Hub ────
 const app = express();
 const httpServer = http.createServer(app);
@@ -170,12 +184,13 @@ function pushEvent(event) {
 const audioTtsDriver = new AudioTtsDriver(broadcastDash);
 
 function enqueueEffectById(effectId, user = 'System', source = 'widget', extraData = {}, priority = 'normal') {
-  if (!effectId) return;
-  const resolved = effectMap._resolveEffect(effectId);
+  if (!effectId || effectId === '__none__') return;
+  const pickedId = effectId === '__random__' ? effectMap._pickEffectId({ effectId: '__random__' }) : effectId;
+  const resolved = effectMap._resolveEffect(pickedId);
   if (!resolved) return;
   queue.enqueue({
-    effectId: resolved.id || effectId,
-    label: resolved.label || effectId,
+    effectId: resolved.id || pickedId,
+    label: resolved.label || pickedId,
     duration: resolved.duration || 0,
     lane: resolved.driver || 'ws-mod',
     priority,
@@ -339,7 +354,7 @@ queue.setProcessor(async (item) => {
   const driver = resolved?.driver || 'ws-mod';
   console.log(`[Queue] Processing: ${item.effectId} [Driver: ${driver}] (from ${item.user})`);
 
-  // 1. WebSocket Mod Driver (Unity BepInEx / Lua / Unreal)
+  // 1. WebSocket Mod Driver (Unity BepInEx / Lua / Unreal) & Built-in HTTP Bridge
   if ((driver === 'ws-mod' || !driver) && switches.wsMod) {
     sendToMod({
       type: 'effect',
@@ -348,6 +363,19 @@ queue.setProcessor(async (item) => {
       user: item.user,
       data: { ...(item.data || {}), params: resolved?.params || {} }
     });
+    const activeGame = effectMap.getActiveGameConfig();
+    if (activeGame?.httpBridge?.enabled) {
+      await httpBridgeDriver.sendEffect({
+        effectId: item.effectId,
+        label: item.label || resolved?.label || item.effectId,
+        user: item.user,
+        coins: item.data?.coins ?? item.coins ?? 1,
+        comment: item.data?.comment ?? item.comment ?? '',
+        likeCount: item.data?.count ?? item.likeCount ?? undefined,
+        eventSource: item.source || '',
+        gameConfig: activeGame
+      });
+    }
   }
 
   // 2. Keystroke & Mouse Macro Driver (Win32 SendInput ScanCode / AutoIt)
@@ -384,6 +412,7 @@ queue.setProcessor(async (item) => {
     user: item.user,
     label: item.label || resolved?.label || item.effectId,
     driver,
+    source: item.source,
     gameId: resolved?.gameId || effectMap.getConfig().activeGameId
   });
 
@@ -507,6 +536,31 @@ function enqueueGameEffect(effect, queuePayload = {}) {
   });
 }
 
+const recentGiftDedup = new Map(); // key -> timestamp
+function isDuplicateGiftEvent(data, user, repeatCount, isRepeatEndTrue) {
+  const now = Date.now();
+  if (recentGiftDedup.size > 400) {
+    for (const [k, ts] of recentGiftDedup) {
+      if (now - ts > 30000) recentGiftDedup.delete(k);
+    }
+  }
+  const keys = [];
+  const msgId = data.common?.msgId || data.msgId || data.common?.msg_id;
+  if (msgId && String(msgId) !== '0') keys.push(`msg:${msgId}`);
+  const orderId = data.orderId || data.order_id;
+  if (orderId && String(orderId) !== '0' && isRepeatEndTrue) keys.push(`ord:${orderId}`);
+  const groupId = data.groupId || data.group_id;
+  if (groupId && String(groupId) !== '0') {
+    keys.push(`grp:${user}:${data.giftId}:${groupId}:${repeatCount}`);
+  }
+  for (const k of keys) {
+    const prev = recentGiftDedup.get(k);
+    if (prev && now - prev < 30000) return true;
+  }
+  for (const k of keys) recentGiftDedup.set(k, now);
+  return false;
+}
+
 function handleGift(data) {
   let fallbackCoins = 0;
   let knownGift = null;
@@ -522,10 +576,17 @@ function handleGift(data) {
   const user = userMeta.uniqueId;
   const giftName = data.giftName || data.giftDetails?.giftName || data.gift?.name || knownGift?.name || `Gift #${data.giftId}`;
 
-  // Only trigger on streak end (or if not streakable)
-  const giftType = data.giftType ?? data.giftDetails?.giftType ?? data.gift?.gift_type;
-  if (giftType === 1 && !data.repeatEnd && !data.repeat_end) return;
-  if (giftType === undefined && (data.repeatEnd === false || data.repeat_end === 0)) return;
+  // Only trigger on streak end (or immediately for non-streakable gifts)
+  const rawGiftType = data.giftType ?? data.giftDetails?.giftType ?? data.gift?.gift_type ?? data.gift?.type ?? data.extendedGiftInfo?.type;
+  const giftType = rawGiftType !== undefined && rawGiftType !== null ? Number(rawGiftType) : undefined;
+  const isStreakable = giftType === 1 || data.gift?.combo === true;
+  const rawRepeatEnd = data.repeatEnd ?? data.repeat_end ?? data.gift?.repeat_end;
+  const isRepeatEndTrue = rawRepeatEnd === true || rawRepeatEnd === 1 || rawRepeatEnd === '1';
+  const isRepeatEndFalse = rawRepeatEnd === false || rawRepeatEnd === 0 || rawRepeatEnd === '0';
+
+  if (isStreakable && !isRepeatEndTrue) return;
+  if (!isStreakable && giftType === undefined && isRepeatEndFalse) return;
+  if (isDuplicateGiftEvent(data, user, repeatCount, isRepeatEndTrue)) return;
 
   roomStats.gifts++;
   const giftImage = knownGift?.image || data.giftPictureUrl || '';
@@ -567,6 +628,21 @@ function handleGift(data) {
 
   const effect = effectMap.resolveGiftById(data.giftId, coins, userMeta);
   if (!effect) {
+    const activeGame = effectMap.getActiveGameConfig();
+    if (activeGame?.id === 'WartegDash') {
+      const fallbackEffect = effectMap._resolveEffect('spam_pembeli');
+      if (fallbackEffect) {
+        const entryCoins = coins >= 5 ? coins : 1;
+        console.log(`[Gift] Unmapped gift ID ${data.giftId} (${giftName}, ${coins}💎) → WartegDash auto-join (${user})`);
+        enqueueGameEffect(fallbackEffect, {
+          user,
+          source: 'gift',
+          priority: coins >= 5 ? 'high' : 'normal',
+          data: { giftName, coins: entryCoins, giftId: data.giftId, repeatCount: 1 }
+        });
+        return;
+      }
+    }
     console.log(`[Gift] No mapping for gift ID ${data.giftId} (${giftName}, ${coins}💎)`);
     return;
   }
@@ -966,6 +1042,7 @@ async function connectTikTok(username, requestedMode) {
   currentUsername = username;
   if (requestedMode) connectionMode = requestedMode;
   sendToMod({ type: 'auth', username: currentUsername });
+  httpBridgeDriver.setAuthUsername(currentUsername).catch(() => {});
   roomStats = { viewers: 0, likes: 0, gifts: 0, followers: 0, shares: 0, reposts: 0, subscribers: 0, donations: roomStats.donations || 0 };
   effectMap.resetLikeCounter();
 
@@ -1198,6 +1275,7 @@ function disconnectTikTok() {
   isConnected = false;
   activeConnectionProvider = 'none';
   sendToMod({ type: 'auth', username: '' });
+  httpBridgeDriver.setAuthUsername('').catch(() => {});
   broadcastDash({ type: 'state', isConnected, activeConnectionProvider, currentUsername: '', roomStats });
 }
 
@@ -1269,6 +1347,7 @@ app.use((req, res, next) => {
       p === '/api/widgets' ||
       p === '/api/spotify' ||
       p === '/api/config' ||
+      p === '/api/gifts' ||
       p === '/api/status' ||
       p === '/api/remote/deck' ||
       p === '/favicon.ico'
@@ -1550,9 +1629,15 @@ app.post('/api/gifts/update', async (req, res) => {
 app.get('/api/config', (req, res) => {
   const cfg = effectMap.getConfig();
   if (req.isPublicTunnel && !req.hasValidTunnelPin) {
+    const activeGame = effectMap.getActiveGameConfig();
+    const activeGameEffects = {};
+    for (const [id, ef] of Object.entries(activeGame?.effects || {})) {
+      activeGameEffects[id] = { label: ef.label || id };
+    }
     return res.json({
       activeGameId: cfg.activeGameId,
       activePresetId: cfg.activePresetId,
+      activeGameEffects,
       giftMappings: cfg.giftMappings || [],
       coinTiers: cfg.coinTiers || []
     });
@@ -1571,6 +1656,7 @@ app.put('/api/config', (req, res) => {
     if (effectMap.config.queueSettings) {
       queue.updateSettings(effectMap.config.queueSettings);
     }
+    broadcastDash({ type: 'config_updated' });
     res.json({ success: true, config: effectMap.getConfig() });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1596,6 +1682,7 @@ app.post('/api/games/select', (req, res) => {
     const { gameId, presetId } = req.body;
     if (!gameId) return res.status(400).json({ error: 'gameId required' });
     const result = effectMap.switchGameAndPreset(gameId, presetId || 'default');
+    httpBridgeDriver.setActiveGame(result.game || effectMap.getActiveGameConfig());
     const fullConfig = effectMap.getConfig();
     const games = gameDetect.scan();
     broadcastDash({
@@ -1638,6 +1725,7 @@ app.post('/api/games/create', (req, res) => {
     });
 
     const result = effectMap.switchGameAndPreset(gameId, 'default');
+    httpBridgeDriver.setActiveGame(result.game || effectMap.getActiveGameConfig());
     res.json({
       success: true,
       manifest,
@@ -1655,7 +1743,8 @@ app.delete('/api/games/:id', (req, res) => {
   try {
     gameDetect.deleteGame(req.params.id);
     if (effectMap.config.activeGameId === req.params.id) {
-      effectMap.switchGameAndPreset('CarJunkyard', 'default');
+      const fallback = effectMap.switchGameAndPreset('CarJunkyard', 'default');
+      httpBridgeDriver.setActiveGame(fallback.game || effectMap.getActiveGameConfig());
     }
     res.json({
       success: true,
@@ -2153,6 +2242,12 @@ app.post('/api/widgets/leaderboard/reset', (req, res) => {
   res.json({ success: true, leaderboard: widgetManager.getLeaderboard() });
 });
 
+app.post('/api/widgets/top-gifter', (req, res) => {
+  const { action = 'config', ...rest } = req.body || {};
+  const result = widgetManager.controlTopGifter(action, rest);
+  res.json({ success: true, ...result });
+});
+
 // ─── Phase 3: Mini-Games, PRO Overlays, Points, Chatbot & Intervals REST APIs ─
 app.post('/api/widgets/gift-counters', (req, res) => {
   const slots = Array.isArray(req.body?.slots) ? req.body.slots : req.body;
@@ -2187,6 +2282,53 @@ app.post('/api/widgets/coin-jar', (req, res) => {
 app.post('/api/widgets/records/reset', (req, res) => {
   const result = widgetManager.resetRecords();
   res.json({ success: true, ...result });
+});
+
+app.post('/api/widgets/records/test', (req, res) => {
+  const type = String(req.body?.type || 'topGift');
+  if (type === 'topStreak') {
+    widgetManager.state.records.topStreak = {
+      user: 'Contoh_Penonton',
+      giftName: 'Money Gun',
+      giftId: 5879,
+      repeatCount: 50,
+      coins: 25000,
+      time: Date.now()
+    };
+  } else {
+    widgetManager.state.records.topGift = {
+      user: 'Contoh_Penonton',
+      giftName: 'TikTok Universe',
+      giftId: 105810,
+      coins: 34999,
+      time: Date.now()
+    };
+  }
+  widgetManager._broadcastState('records');
+  res.json({ success: true, records: widgetManager.state.records });
+});
+
+app.post('/api/widgets/gift-gallery', (req, res) => {
+  const body = req.body || {};
+  if (body.action === 'sync_preset') {
+    const cfg = effectMap.getConfig();
+    const mapped = (cfg.giftMappings || []).filter(m => m.enabled !== false).map((m, idx) => ({
+      id: `gg_sync_${idx + 1}`,
+      giftId: m.giftId,
+      title: m.label || `Gift #${m.giftId}`,
+      current: 0,
+      target: Number(m.target || 50),
+      baseTarget: Number(m.target || 50),
+      onComplete: 'keep',
+      effectId: (m.effectId && m.effectId !== '__none__') ? m.effectId : '',
+      actionId: m.chainActions?.actionId || '',
+      triggerMode: 'on_complete'
+    }));
+    const giftGallery = widgetManager.controlGiftGallery({ action: 'replace_all', items: mapped });
+    return res.json({ success: true, giftGallery });
+  }
+  const giftGallery = widgetManager.controlGiftGallery(body);
+  res.json({ success: true, giftGallery });
 });
 
 app.post('/api/widgets/stream-buddies', (req, res) => {
@@ -3127,7 +3269,7 @@ app.get('/', (req, res) => res.redirect('/dashboard'));
 httpServer.listen(DASHBOARD_PORT, () => {
   console.log('');
   console.log('╔════════════════════════════════════════════════════════╗');
-  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.5      ║');
+  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.7      ║');
   console.log('╚════════════════════════════════════════════════════════╝');
   console.log(`  📊 Dashboard:   http://localhost:${DASHBOARD_PORT}/dashboard`);
   console.log(`  📺 OBS Overlay: http://localhost:${DASHBOARD_PORT}/overlay`);
