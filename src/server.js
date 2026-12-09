@@ -1283,12 +1283,13 @@ function saveEnvVar(key, value) {
   process.env[key] = value || '';
   try {
     const envPath = paths.ENV_PATH;
-    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
-    const regex = new RegExp(`^${key}=.*`, 'gm');
+    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8').replace(/\r\n/g, '\n') : '';
+    const regex = new RegExp(`^${key}=.*$`, 'gm');
+    const entryLine = `${key}=${value || ''}`;
     if (regex.test(envContent)) {
-      envContent = envContent.replace(regex, `${key}=${value || ''}`);
+      envContent = envContent.replace(regex, () => entryLine);
     } else {
-      envContent += `\n${key}=${value || ''}\n`;
+      envContent += `\n${entryLine}\n`;
     }
     fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
   } catch (e) {
@@ -2822,6 +2823,7 @@ app.post('/api/settings/presets-folder', (req, res) => {
     const cleanPath = path.resolve(folderPath.trim());
     gameDetect.setGamesDir(cleanPath);
     saveEnvVar('GAMES_DIR', cleanPath);
+    effectMap.reload();
     const scannedGames = gameDetect.scan();
     broadcastDash({ type: 'games_updated', games: scannedGames, presetsFolder: cleanPath });
     res.json({ success: true, folderPath: cleanPath, games: scannedGames });
@@ -3269,7 +3271,7 @@ app.get('/', (req, res) => res.redirect('/dashboard'));
 httpServer.listen(DASHBOARD_PORT, () => {
   console.log('');
   console.log('╔════════════════════════════════════════════════════════╗');
-  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.7      ║');
+  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.8      ║');
   console.log('╚════════════════════════════════════════════════════════╝');
   console.log(`  📊 Dashboard:   http://localhost:${DASHBOARD_PORT}/dashboard`);
   console.log(`  📺 OBS Overlay: http://localhost:${DASHBOARD_PORT}/overlay`);

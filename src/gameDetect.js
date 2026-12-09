@@ -34,8 +34,12 @@ class GameDetect {
 
   _ensureGamesDir() {
     const dir = this.getGamesDir();
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    } catch (e) {
+      console.error('[GameDetect] Unable to access games directory:', dir, e.message);
     }
   }
 

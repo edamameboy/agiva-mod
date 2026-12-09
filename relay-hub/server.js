@@ -154,7 +154,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
             creatorId: slug,
             connectedAt: currentEntry?.connectedAt || Date.now(),
             lastSeenAt: Date.now(),
-            appVersion: String(msg.appVersion || '1.7.7'),
+            appVersion: String(msg.appVersion || '1.7.8'),
             lastState: msg.initialState || currentEntry?.lastState || null,
             viewers: existingViewers,
             pendingHttp: currentEntry?.pendingHttp || new Map()

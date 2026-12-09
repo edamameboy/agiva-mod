@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const dotenv = require('dotenv');
 
 // Detect Electron runtime
@@ -54,9 +55,95 @@ try {
 const ENV_PATH = path.join(WRITABLE_ROOT, '.env');
 const DATA_DIR = path.join(WRITABLE_ROOT, 'data');
 const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
+const APP_SETTINGS_PATH = path.join(DATA_DIR, 'app-settings.json');
 
-let customGamesDir = process.env.GAMES_DIR || process.env.PRESETS_DIR || null;
-let currentGamesDir = customGamesDir ? path.resolve(customGamesDir) : path.join(WRITABLE_ROOT, 'games');
+function getUserPrefsPath() {
+  if (process.env.AGIVA_USER_PREFS_PATH) {
+    return path.resolve(process.env.AGIVA_USER_PREFS_PATH);
+  }
+  if (process.env.AGIVA_DATA_DIR) {
+    return null;
+  }
+  return path.join(process.env.APPDATA || os.homedir(), 'Agiva-Mod', 'user-prefs.json');
+}
+
+function readJsonSafe(filePath) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonSafe(filePath, obj) {
+  try {
+    if (!filePath) return;
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), 'utf8');
+  } catch (e) {
+    console.error(`[Paths] Failed to write ${filePath}:`, e.message);
+  }
+}
+
+// Create .env if not exists in packaged mode before loading dotenv
+if (WRITABLE_ROOT !== BUNDLED_ROOT && !fs.existsSync(ENV_PATH)) {
+  try {
+    const sampleEnv = path.join(BUNDLED_ROOT, '.env.example');
+    if (fs.existsSync(sampleEnv)) {
+      fs.copyFileSync(sampleEnv, ENV_PATH);
+    } else {
+      fs.writeFileSync(ENV_PATH, '# Agiva Mod Environment\nDASHBOARD_PORT=7030\nMOD_WS_PORT=7827\n', 'utf8');
+    }
+  } catch (e) {
+    console.error('[Paths] Failed to seed .env:', e.message);
+  }
+}
+
+// Auto-migrate legacy default DASHBOARD_PORT=3000 -> 7030 in existing .env
+if (fs.existsSync(ENV_PATH)) {
+  try {
+    const rawEnv = fs.readFileSync(ENV_PATH, 'utf8');
+    if (/^DASHBOARD_PORT=3000\r?$/m.test(rawEnv)) {
+      const migratedEnv = rawEnv
+        .replace(/^# Port untuk web dashboard & API \(default: 3000\)\r?$/m, '# Port untuk web dashboard & API (default: 7030)')
+        .replace(/^DASHBOARD_PORT=3000\r?$/m, 'DASHBOARD_PORT=7030');
+      fs.writeFileSync(ENV_PATH, migratedEnv, 'utf8');
+    }
+  } catch {}
+}
+
+// Load environment variables from writable ENV_PATH (or bundled .env) BEFORE resolving GAMES_DIR
+if (fs.existsSync(ENV_PATH)) {
+  dotenv.config({ path: ENV_PATH });
+} else {
+  const fallbackEnv = path.join(BUNDLED_ROOT, '.env');
+  if (fs.existsSync(fallbackEnv)) {
+    dotenv.config({ path: fallbackEnv });
+  }
+}
+
+function resolveInitialGamesDir() {
+  const envDir = String(process.env.GAMES_DIR || process.env.PRESETS_DIR || '').trim();
+  if (envDir) {
+    return { dir: path.resolve(envDir), isCustom: true };
+  }
+  const appSettingsDir = String(readJsonSafe(APP_SETTINGS_PATH)?.gamesDir || '').trim();
+  if (appSettingsDir) {
+    return { dir: path.resolve(appSettingsDir), isCustom: true };
+  }
+  const userPrefsPath = getUserPrefsPath();
+  const userPrefsDir = String(readJsonSafe(userPrefsPath)?.gamesDir || '').trim();
+  if (userPrefsDir && fs.existsSync(path.resolve(userPrefsDir))) {
+    return { dir: path.resolve(userPrefsDir), isCustom: true };
+  }
+  return { dir: path.join(WRITABLE_ROOT, 'games'), isCustom: false };
+}
+
+const initialGamesResolution = resolveInitialGamesDir();
+let currentGamesDir = initialGamesResolution.dir;
+let isCustomGamesDir = initialGamesResolution.isCustom;
 
 function getGamesDir() {
   return currentGamesDir;
@@ -65,10 +152,29 @@ function getGamesDir() {
 function setGamesDir(newDir) {
   if (newDir && typeof newDir === 'string') {
     currentGamesDir = path.resolve(newDir);
-    if (!fs.existsSync(currentGamesDir)) {
+    isCustomGamesDir = true;
+    const existed = fs.existsSync(currentGamesDir);
+    if (!existed) {
       fs.mkdirSync(currentGamesDir, { recursive: true });
     }
-    copyDirIfMissing(BUNDLED_GAMES_DIR, currentGamesDir);
+    if (!existed || fs.readdirSync(currentGamesDir).length === 0) {
+      copyDirIfMissing(BUNDLED_GAMES_DIR, currentGamesDir);
+    }
+    const existingAppSettings = readJsonSafe(APP_SETTINGS_PATH) || {};
+    writeJsonSafe(APP_SETTINGS_PATH, {
+      ...existingAppSettings,
+      gamesDir: currentGamesDir,
+      updatedAt: new Date().toISOString()
+    });
+    const userPrefsPath = getUserPrefsPath();
+    if (userPrefsPath) {
+      const existingPrefs = readJsonSafe(userPrefsPath) || {};
+      writeJsonSafe(userPrefsPath, {
+        ...existingPrefs,
+        gamesDir: currentGamesDir,
+        updatedAt: new Date().toISOString()
+      });
+    }
   }
   return currentGamesDir;
 }
@@ -140,48 +246,24 @@ if (WRITABLE_ROOT !== BUNDLED_ROOT) {
     if (!fs.existsSync(GIFTS_DATA_PATH) && fs.existsSync(BUNDLED_GIFTS_DATA)) {
       fs.copyFileSync(BUNDLED_GIFTS_DATA, GIFTS_DATA_PATH);
     }
-    // Seed games directory if missing
+    // Seed games directory if missing, or add only completely new bundled games when using default folder
     if (!fs.existsSync(currentGamesDir) && fs.existsSync(BUNDLED_GAMES_DIR)) {
       copyDirIfMissing(BUNDLED_GAMES_DIR, currentGamesDir);
+    } else if (!isCustomGamesDir && fs.existsSync(BUNDLED_GAMES_DIR)) {
+      for (const entry of fs.readdirSync(BUNDLED_GAMES_DIR, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const destGameDir = path.join(currentGamesDir, entry.name);
+        if (!fs.existsSync(destGameDir)) {
+          copyDirIfMissing(path.join(BUNDLED_GAMES_DIR, entry.name), destGameDir);
+        }
+      }
     }
     // Seed bundled data/*.json templates
     if (fs.existsSync(BUNDLED_DATA_DIR)) {
       copyDirIfMissing(BUNDLED_DATA_DIR, DATA_DIR);
     }
-    // Create .env if not exists
-    if (!fs.existsSync(ENV_PATH)) {
-      const sampleEnv = path.join(BUNDLED_ROOT, '.env.example');
-      if (fs.existsSync(sampleEnv)) {
-        fs.copyFileSync(sampleEnv, ENV_PATH);
-      } else {
-        fs.writeFileSync(ENV_PATH, '# Agiva Mod Environment\nDASHBOARD_PORT=7030\nMOD_WS_PORT=7827\n', 'utf8');
-      }
-    }
   } catch (e) {
     console.error('[Paths] Initialization error:', e.message);
-  }
-}
-
-// Auto-migrate legacy default DASHBOARD_PORT=3000 -> 7030 in existing .env
-if (fs.existsSync(ENV_PATH)) {
-  try {
-    const rawEnv = fs.readFileSync(ENV_PATH, 'utf8');
-    if (/^DASHBOARD_PORT=3000\r?$/m.test(rawEnv)) {
-      const migratedEnv = rawEnv
-        .replace(/^# Port untuk web dashboard & API \(default: 3000\)\r?$/m, '# Port untuk web dashboard & API (default: 7030)')
-        .replace(/^DASHBOARD_PORT=3000\r?$/m, 'DASHBOARD_PORT=7030');
-      fs.writeFileSync(ENV_PATH, migratedEnv, 'utf8');
-    }
-  } catch {}
-}
-
-// Load environment variables from writable ENV_PATH, fallback to bundled .env
-if (fs.existsSync(ENV_PATH)) {
-  dotenv.config({ path: ENV_PATH });
-} else {
-  const fallbackEnv = path.join(BUNDLED_ROOT, '.env');
-  if (fs.existsSync(fallbackEnv)) {
-    dotenv.config({ path: fallbackEnv });
   }
 }
 
@@ -193,6 +275,7 @@ module.exports = {
   ENV_PATH,
   DATA_DIR,
   SESSIONS_DIR,
+  APP_SETTINGS_PATH,
   get GAMES_DIR() { return currentGamesDir; },
   getGamesDir,
   setGamesDir,
