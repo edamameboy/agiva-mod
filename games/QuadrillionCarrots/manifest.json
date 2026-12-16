@@ -1,0 +1,261 @@
+{
+  "id": "QuadrillionCarrots",
+  "name": "Quadrillion Carrots",
+  "icon": "🥕",
+  "category": "Unity Mod (Native IL2CPP)",
+  "driver": "ws-mod",
+  "inputMethod": "sendinput",
+  "targetProcess": "Quadrillion_Carrots.exe",
+  "modFolder": "mod-src-quadrillioncarrots",
+  "description": "Panen jutaan wortel di ladang 3D dengan interaktif TikTok Live (Native IL2CPP Proxy Mod + Penjara Pemain + Gacha Spin)",
+  "effects": {
+    "replant_nearby": {
+      "id": "replant_nearby",
+      "label": "Tanam Ulang Wortel Sekitar!",
+      "description": "Memunculkan wortel fisik & menanam ulang wortel lepas di sekitar player (cocok spam 1 koin, jumlah ikut koin)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "carrot_pop_bonk": {
+      "id": "carrot_pop_bonk",
+      "label": "Getok Rake / Mental Kecil",
+      "description": "Membuat player terpental kecil ke atas + getaran kamera bonk (cocok spam 1 koin)",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "coin_tip": {
+      "id": "coin_tip",
+      "label": "Sawer Koin (+Coins)",
+      "description": "Menambahkan koin ke Inventory player sesuai jumlah koin gift",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "harvest_frenzy": {
+      "id": "harvest_frenzy",
+      "label": "Panen Turbo (12s)",
+      "description": "Meningkatkan kecepatan panen & damage alat secara drastis selama 12 detik",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "turbo_speed": {
+      "id": "turbo_speed",
+      "label": "Lari Kilat (12s)",
+      "description": "Meningkatkan kecepatan lari player selama 12 detik",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "double_money": {
+      "id": "double_money",
+      "label": "Uang 2x Lipat (15s)",
+      "description": "Menggandakan bonus uang penjualan wortel selama 15 detik",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "mega_harvest_blast": {
+      "id": "mega_harvest_blast",
+      "label": "Panen Ledakan Massal!",
+      "description": "Meledakkan gelombang panen radius 15 meter yang langsung memanen ribuan wortel di sekitar player",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "carrot_vision": {
+      "id": "carrot_vision",
+      "label": "Mata Elang Wortel (15s)",
+      "description": "Mengaktifkan Carrot Vision selama 15 detik untuk melihat wortel & Mandragora tersembunyi",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "instant_sell_bag": {
+      "id": "instant_sell_bag",
+      "label": "Jual Instan Isi Tas!",
+      "description": "Langsung menjual seluruh wortel yang ada di tas player menjadi koin tanpa harus ke Sell Point",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "vacuum_carrots": {
+      "id": "vacuum_carrots",
+      "label": "Sedot Wortel Tercabut (5s)",
+      "description": "Menyedot hanya wortel yang sudah tercabut/lepas dari tanah di sekitar area langsung masuk ke inventory selama 5 detik (extendable)",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "airstrike_help": {
+      "id": "airstrike_help",
+      "label": "Pinjam AirStrike (5s)",
+      "description": "Meminjamkan alat AirStrike (tanpa cooldown) selama 5 detik, lalu alat kembali hilang dari inventory",
+      "category": "player",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "give_coins_big": {
+      "id": "give_coins_big",
+      "label": "Hujan Koin Sultan",
+      "description": "Memberikan ribuan koin + 1 Ultimate Point langsung ke Inventory player",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_plucker_robot": {
+      "id": "spawn_plucker_robot",
+      "label": "Robot Pencabut Wortel (Viewer)",
+      "description": "Memunculkan robot yang mencabut wortel satu per satu dengan foto profil TikTok & kuota per bot (bisa diatur di F7)",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_planter_robot": {
+      "id": "spawn_planter_robot",
+      "label": "Robot Penanam Wortel (Viewer)",
+      "description": "Memunculkan robot yang menanam wortel satu per satu dengan foto profil TikTok & kuota per bot (bisa diatur di F7)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "player_jail": {
+      "id": "player_jail",
+      "label": "Penjara Pemain (10s)",
+      "description": "Mengurung player di dalam jeruji besi 3D & mengunci posisi agar tidak bisa bergerak selama durasi setting (extendable)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spawn_explosive_carrot": {
+      "id": "spawn_explosive_carrot",
+      "label": "Wortel Bom Mengejar!",
+      "description": "Memunculkan ExplosiveCarrot yang langsung bangun & mengejar player tanpa perlu dicabut",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "mandragora_jumpscare": {
+      "id": "mandragora_jumpscare",
+      "label": "Mandragora Kabur!",
+      "description": "Memunculkan Mandragora di area ladang & langsung berlari kabur (tidak stuck di pipa/tanah)",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "spill_carrots": {
+      "id": "spill_carrots",
+      "label": "Tumpahkan Isi Tas!",
+      "description": "Mengosongkan tas wortel player dan menghamburkannya kembali ke tanah sekitar",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "force_hands_only": {
+      "id": "force_hands_only",
+      "label": "Sita Alat - Tangan Kosong (10s)",
+      "description": "Memaksa player hanya memakai tangan kosong dan mengunci ganti alat selama 10 detik",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "slow_curse": {
+      "id": "slow_curse",
+      "label": "Kaki Lumpur / Slow (10s)",
+      "description": "Memperlambat gerak player secara drastis selama 10 detik",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "explosion_yeet": {
+      "id": "explosion_yeet",
+      "label": "Terbang Kena Ledakan!",
+      "description": "Melempar player tinggi ke udara dengan efek ledakan",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "random_teleport": {
+      "id": "random_teleport",
+      "label": "Teleport Acak (Zona Terbuka)",
+      "description": "Memindahkan player ke ladang acak yang sudah terbuka di dunia",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "tax_coins": {
+      "id": "tax_coins",
+      "label": "Pajak Wortel (-30% Koin)",
+      "description": "Memotong 30% koin player saat ini sebagai pajak ladang",
+      "category": "economy",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "angry_robots": {
+      "id": "angry_robots",
+      "label": "Robot Mogok / Ngambek (12s)",
+      "description": "Membuat semua robot pekerja marah & mogok bekerja selama 12 detik",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "screen_blackout": {
+      "id": "screen_blackout",
+      "label": "Flashbang! (Silau Putih)",
+      "description": "Membuat layar silau putih terang mendadak lalu perlahan memudar + getaran ledakan",
+      "category": "chaos",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "force_close": {
+      "id": "force_close",
+      "label": "Tutup Game Paksa! (Auto-Relaunch)",
+      "description": "Menyimpan progres & menutup game seketika lalu otomatis membukanya kembali",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "clear_current_field": {
+      "id": "clear_current_field",
+      "label": "Panen 100% Ladang Ini!",
+      "description": "Menyapu bersih seluruh wortel di ladang aktif saat ini",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "replant_current_field": {
+      "id": "replant_current_field",
+      "label": "Reset / Tanam Ulang Ladang!",
+      "description": "Menanam ulang kembali wortel yang hilang/lepas di ladang agar streamer harus panen lagi",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "replant_all_carrots": {
+      "id": "replant_all_carrots",
+      "label": "Tanam Semua Wortel 100% (Dari Awal)",
+      "description": "Menanam ulang 100% seluruh wortel di semua ladang dari awal beserta reset progres panen ladang",
+      "category": "world",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "reset_progress": {
+      "id": "reset_progress",
+      "label": "Reset Progress 100% (New Game)",
+      "description": "Mereset seluruh progres permainan 100% dan memulai ulang dari awal (seperti New Game)",
+      "category": "special",
+      "duration": 0,
+      "driver": "ws-mod"
+    },
+    "gacha": {
+      "id": "gacha",
+      "label": "Gacha Wortel Misteri",
+      "description": "Memutar roda Gacha animasi spin (~2 detik) untuk hadiah buff langka atau troll parah!",
+      "category": "gacha",
+      "duration": 0,
+      "driver": "ws-mod"
+    }
+  }
+}

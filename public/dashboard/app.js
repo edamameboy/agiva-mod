@@ -3163,7 +3163,7 @@ function renderUpdateModal(update, state = 'idle') {
   const btnCheck = document.getElementById('btn-modal-check-update');
   const btnApply = document.getElementById('btn-modal-apply-update');
 
-  const curVer = update?.currentVersion || appState?.appVersion || '1.7.8';
+  const curVer = update?.currentVersion || appState?.appVersion || '1.7.10';
   if (curVerEl) curVerEl.textContent = `v${curVer}`;
   if (modeEl) modeEl.textContent = formatUpdateModeLabel(update);
 
@@ -3242,7 +3242,7 @@ async function startAutoUpdateDownload(update) {
     return;
   }
 
-  const curVer = update?.currentVersion || appState?.appVersion || '1.7.8';
+  const curVer = update?.currentVersion || appState?.appVersion || '1.7.10';
   const nextVer = update?.latestVersion || 'terbaru';
   const confirmMsg = `Unduh dan pasang Agiva Mod v${nextVer} (dari v${curVer}) secara otomatis sekarang?\n\nDi mode Portable, file .exe akan otomatis ditimpa dan aplikasi langsung me-restart tanpa perlu install ulang.`;
   if (!confirm(confirmMsg)) return;
@@ -3317,7 +3317,7 @@ async function checkAppUpdates(force = false) {
     } else {
       if (iconEl) iconEl.textContent = '✅';
       if (titleEl) titleEl.textContent = 'Aplikasi Up-to-Date';
-      if (descEl) descEl.textContent = res.releaseNotes || `Anda menggunakan versi terbaru (v${res.currentVersion || '1.7.8'}).`;
+      if (descEl) descEl.textContent = res.releaseNotes || `Anda menggunakan versi terbaru (v${res.currentVersion || '1.7.10'}).`;
       const banner = document.getElementById('update-banner');
       if (banner) banner.style.display = 'none';
       setTopbarUpdateBadge(res, 'idle');
@@ -3437,7 +3437,7 @@ async function init() {
   const appMode = document.getElementById('info-app-mode');
   const storagePath = document.getElementById('info-storage-path');
   const presetsFolderInput = document.getElementById('info-presets-folder');
-  const curVerStr = `v${status.appVersion || '1.7.8'}`;
+  const curVerStr = `v${status.appVersion || '1.7.10'}`;
 
   if (verBadge) verBadge.textContent = curVerStr;
   if (curVer) curVer.textContent = curVerStr;
@@ -5069,8 +5069,8 @@ function renderLanRemoteSection(populateInputs = true) {
     ];
     const relayConnHtml = lan.relayEnabled !== false
       ? (rel.isConnected
-          ? `<span style="color:#10b981;font-weight:800;">🟢 Terhubung ke ZimaOS Relay Hub</span> (Slug Creator Aktif: <code>@${esc(activeSlug)}</code> · ${Number(rel.remoteViewers) || 0} overlay aktif)`
-          : `<span style="color:#f59e0b;font-weight:700;">⏳ Menghubungkan ke ZimaOS Relay Hub (<code>${esc(rawDomain)}/relay-agent</code>)...</span> (Slug Creator: <code>@${esc(activeSlug)}</code>)`)
+          ? `<span style="color:#10b981;font-weight:800;">🟢 Terhubung ke Relay Hub</span> (Slug Creator Aktif: <code>@${esc(activeSlug)}</code> · ${Number(rel.remoteViewers) || 0} overlay aktif)`
+          : `<span style="color:#f59e0b;font-weight:700;">⏳ Menghubungkan ke Relay Hub (<code>${esc(rawDomain)}/relay-agent</code>)...</span> (Slug Creator: <code>@${esc(activeSlug)}</code>)`)
       : `<span style="color:var(--text-muted);">Mode Direct Single-PC Tunnel Aktif (Port <code>:7030</code>)</span>`;
 
     whBox.innerHTML = `
@@ -5090,7 +5090,7 @@ function renderLanRemoteSection(populateInputs = true) {
         }).join('')}
       </div>
       <div class="form-hint" style="margin-top:8px;">
-        💡 <strong>ZimaOS Custom App:</strong> Import file <code>relay-hub/docker-compose.yml</code> di ZimaOS App Store (Port <code>:7030</code>), lalu arahkan Cloudflare Tunnel <code>${esc(rawDomain.replace(/^https?:\/\//, ''))}</code> ke IP ZimaOS <code>:7030</code>.
+        💡 <strong>Self-Hosted Relay Hub:</strong> Jalankan <code>relay-hub/docker-compose.yml</code> (Port <code>:7030</code>), lalu arahkan Cloudflare Tunnel <code>${esc(rawDomain.replace(/^https?:\/\//, ''))}</code> ke port <code>:7030</code>.
       </div>
     `;
   }
@@ -5201,7 +5201,7 @@ function buildCommandPaletteItems(query = '') {
     { id: 'ov-chat', title: '💬 Buka Overlay: Live Chat Box' },
     { id: 'ov-top-gifter', title: '🎁 Buka Overlay: Top Gifter & Top Streak' },
     { id: 'ov-goals', title: '🎯 Buka Overlay: Stream Goals' },
-    { id: 'ov-gift-gallery', title: '🏛️ Buka Overlay: Gallery Gift (IndoFinity Style)' },
+    { id: 'ov-gift-gallery', title: '🏛️ Buka Overlay: Gallery Gift' },
     { id: 'loyalty', title: '💎 Buka Tab: Loyalty Points, Chatbot & Interval Timers' },
     { id: 'effects', title: '✨ Buka Tab: Effects Library' },
     { id: 'integrations', title: '🔌 Buka Tab: OBS, Ports, Spotify, Streamer.bot & Mobile QR' },
@@ -5365,7 +5365,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// ─── Overlays Category (IndoFinity-Style Pages & Gallery Gift Studio) ─
+// ─── Overlays Category (Overlay Studio & Gallery Gift) ───────────────────────
 document.addEventListener('click', (e) => {
   const copyBtn = e.target.closest('[data-copy-input]');
   if (copyBtn) {

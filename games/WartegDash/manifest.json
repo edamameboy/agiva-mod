@@ -2,7 +2,7 @@
   "id": "WartegDash",
   "name": "Warteg Padang Dash (Roblox)",
   "icon": "🍛",
-  "category": "Roblox Relay (ZimaOS)",
+  "category": "Roblox Relay",
   "driver": "ws-mod",
   "inputMethod": "sendinput",
   "targetProcess": "RobloxPlayerBeta.exe",

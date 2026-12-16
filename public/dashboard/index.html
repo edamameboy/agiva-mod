@@ -20,7 +20,7 @@
         <div class="brand-icon" aria-hidden="true">🎮</div>
         <div class="brand-text">
           <span class="brand-name">Agiva Mod</span>
-          <span class="brand-sub">Universal Bridge v1.7.8</span>
+          <span class="brand-sub">Universal Bridge v1.7.10</span>
         </div>
       </div>
       <nav class="sidebar-nav">
@@ -313,7 +313,7 @@
         </div>
 
         <div class="config-sections">
-          <!-- 0. Reusable Multi-Step Actions & Event Matrix (TikFinity Workflow) -->
+          <!-- 0. Reusable Multi-Step Actions & Event Matrix -->
           <div class="card config-card">
             <div class="card-header">
               <span>⚡ Actions &amp; Events Matrix (Multi-Step Workflow)</span>
@@ -677,13 +677,13 @@
           <div class="card settings-card" id="card-app-updates">
             <div class="card-header">
               <span>🚀 Informasi Aplikasi &amp; Pembaruan (GitHub)</span>
-              <span class="badge info" id="app-version-badge">v1.7.8</span>
+              <span class="badge info" id="app-version-badge">v1.7.10</span>
             </div>
             <div class="settings-form">
               <div class="app-info-grid">
                 <div class="info-item">
                   <span class="info-label">Versi Terinstal:</span>
-                  <span class="info-val" id="info-current-ver">v1.7.8</span>
+                  <span class="info-val" id="info-current-ver">v1.7.10</span>
                 </div>
                 <div class="info-item">
                   <span class="info-label">Mode Aplikasi:</span>
@@ -718,7 +718,7 @@
                 <!-- Box when update is available -->
                 <div class="update-banner" id="update-banner" style="display: none;">
                   <div class="update-banner-title">
-                    <span class="badge success" id="update-new-ver-badge">v1.7.8</span>
+                    <span class="badge success" id="update-new-ver-badge">v1.7.10</span>
                     <strong id="update-release-title">Agiva Mod Rilis Baru!</strong>
                   </div>
                   <div class="update-notes-box" id="update-release-notes"></div>
@@ -1607,14 +1607,14 @@
       <!-- Tab: Ports, OBS, Donation Stream & Analytics (Batch C) -->
       <section class="tab-content" id="tab-integrations">
         <div class="settings-grid">
-          <!-- Card 1: Toggleable IndoFinity Compatibility Bridge Ports -->
+          <!-- Card 1: Toggleable External Compatibility Bridge Ports -->
           <div class="card settings-card">
             <div class="card-header">
-              <span>🔌 Port Kompatibilitas IndoFinity / Fusion (:62024, :62025, :62030)</span>
+              <span>🔌 Port Kompatibilitas Bridge Eksternal (:62024, :62025, :62030, :21213)</span>
               <span class="badge-pill" id="compat-master-badge">ON</span>
             </div>
             <div class="settings-form">
-              <p class="form-hint">Semua port di bawah dapat <strong>dinyalakan atau dimatikan (On/Off)</strong> kapan saja. Gunakan jika Anda memakai plugin mod GTA/Minecraft/Roblox/Godot eksternal yang sebelumnya dibuat untuk IndoFinity.</p>
+              <p class="form-hint">Semua port di bawah dapat <strong>dinyalakan atau dimatikan (On/Off)</strong> kapan saja. Gunakan jika Anda memakai plugin mod GTA/Minecraft/Roblox/Godot eksternal yang membutuhkan koneksi bridge lokal.</p>
               <div class="port-toggle-list">
                 <div class="port-toggle-row">
                   <div>
@@ -1646,7 +1646,7 @@
                 </div>
                 <div class="port-toggle-row">
                   <div>
-                    <strong>Port <code>:21213</code> — TikFinity Event API Bridge (<code>ws://127.0.0.1:21213/</code>)</strong>
+                    <strong>Port <code>:21213</code> — Event API WebSocket Bridge (<code>ws://127.0.0.1:21213/</code>)</strong>
                     <div class="form-hint" id="port-status-21213">Status: Checking...</div>
                   </div>
                   <input type="checkbox" id="compat-port-21213" checked>
@@ -1927,13 +1927,13 @@
           <!-- Card 7: Public Cloudflare Tunnel & Mobile Companion / LAN Remote (QR Code & PIN) -->
           <div class="card settings-card" style="grid-column: 1 / -1;">
             <div class="card-header">
-              <span>🌐 Multi-Creator Relay Hub (ZimaOS <code>widget.cornermoji.site</code>) &amp; 📱 Mobile LAN Remote</span>
+              <span>🌐 Multi-Creator Relay Hub (<code>widget.cornermoji.site</code>) &amp; 📱 Mobile LAN Remote</span>
               <span class="badge-pill" id="lan-remote-badge">ACTIVE</span>
             </div>
             <div class="settings-form">
               <div class="form-row-2" style="align-items: start;">
                 <div>
-                  <label class="form-label" for="public-tunnel-domain">1. ZimaOS Multi-Creator Relay Hub &amp; Public Cloudflare Tunnel</label>
+                  <label class="form-label" for="public-tunnel-domain">1. Multi-Creator Relay Hub &amp; Public Cloudflare Tunnel</label>
                   <div class="form-row-2">
                     <div>
                       <label class="form-label" for="public-tunnel-domain">Domain Relay Hub Publik</label>
@@ -1945,7 +1945,7 @@
                     </div>
                   </div>
                   <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;">
-                    <label class="checkbox-label"><input type="checkbox" id="public-relay-enabled" checked> 🌐 <strong>Multi-Creator Relay Mode (ZimaOS):</strong> Otomatis sambungkan PC creator ini ke <code>widget.cornermoji.site/c/&lt;username&gt;</code> tanpa perlu install Cloudflare Tunnel di PC creator</label>
+                    <label class="checkbox-label"><input type="checkbox" id="public-relay-enabled" checked> 🌐 <strong>Multi-Creator Relay Mode:</strong> Otomatis sambungkan PC creator ini ke <code>widget.cornermoji.site/c/&lt;username&gt;</code> tanpa perlu install Cloudflare Tunnel di PC creator</label>
                     <label class="checkbox-label"><input type="checkbox" id="public-tunnel-guard" checked> 🔒 <strong>Public Tunnel Security Guard:</strong> Blokir akses <code>/dashboard</code> &amp; Admin API dari internet publik (Hanya izinkan <code>/overlay</code>, Webhook Donasi &amp; Mobile Remote PIN)</label>
                     <label class="checkbox-label"><input type="checkbox" id="public-tunnel-use-copy" checked> 📋 Gunakan Link Publik Creator (<code>widget.cornermoji.site/c/&lt;username&gt;</code>) saat klik tombol <strong>Copy URL Overlay</strong> &amp; Webhook</label>
                   </div>
@@ -2441,7 +2441,7 @@
         </div>
       </section>
 
-      <!-- OVERLAYS TAB 5: Gallery Gift (IndoFinity Style) -->
+      <!-- OVERLAYS TAB 5: Gallery Gift -->
       <section class="tab-content" id="tab-ov-gift-gallery">
         <div class="settings-grid">
           <!-- Card 1: Customize Overlay -->
@@ -2837,7 +2837,7 @@
         <div class="app-info-grid">
           <div class="info-item">
             <span class="info-label">Versi Terpasang</span>
-            <span class="info-val" id="modal-update-current-ver">v1.7.8</span>
+            <span class="info-val" id="modal-update-current-ver">v1.7.10</span>
           </div>
           <div class="info-item">
             <span class="info-label">Rilis GitHub Terbaru</span>

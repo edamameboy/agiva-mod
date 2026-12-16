@@ -73,6 +73,13 @@ modWss.on('connection', (ws) => {
       const msg = JSON.parse(raw.toString());
       if (msg.type === 'hello' && msg.gameId) {
         ws.gameId = msg.gameId;
+        for (const existing of modClients) {
+          if (existing !== ws && existing.gameId === msg.gameId) {
+            console.log(`[ModWS] Evicting stale duplicate mod connection for ${msg.gameId}`);
+            modClients.delete(existing);
+            try { existing.terminate(); } catch { }
+          }
+        }
         console.log(`[ModWS] Handshake from game mod: ${msg.gameId}`);
       } else if (msg.type === 'game_event') {
         if (msg.event === 'win') {
@@ -472,7 +479,8 @@ function extractUserMeta(data) {
       if (lvl > gifterLevel) gifterLevel = lvl;
     }
   }
-  const avatar = u.profilePictureUrl || data?.profilePictureUrl || u.avatarThumb?.urlList?.[0] || '';
+  const pickNonWebp = (list) => Array.isArray(list) ? (list.find(url => typeof url === 'string' && !url.toLowerCase().includes('.webp')) || list[0] || '') : '';
+  const avatar = pickNonWebp(u.avatarThumb?.urlList) || pickNonWebp(u.avatarMedium?.urlList) || u.profilePictureUrl || data?.profilePictureUrl || '';
   return { uniqueId, user: uniqueId, nickname, avatar, followRole, isFollower, isSubscribe, isModerator, isAdmin: isModerator, gifterLevel };
 }
 
@@ -537,21 +545,76 @@ function enqueueGameEffect(effect, queuePayload = {}) {
 }
 
 const recentGiftDedup = new Map(); // key -> timestamp
-function isDuplicateGiftEvent(data, user, repeatCount, isRepeatEndTrue) {
+const pendingGiftStreaks = new Map(); // streakKey -> { data, ctx, timer, startedAt }
+const lateCoalDedup = new Map(); // user:giftId -> { ts, repeatCount, groupId }
+const shortGiftDedup = new Map(); // user:giftId:repeatCount:coins -> timestamp
+const sessionSocialTriggered = new Set(); // "<eventType>:<userLower>" triggered 1x per live session
+let activeLiveSessionUser = '';
+const GIFT_COALESCE_MS = 5500;
+const LATE_COAL_WINDOW_MS = 12000;
+const SHORT_GIFT_DEDUP_MS = 2500;
+
+function isSocialAlreadyTriggered(eventType, user, isSimulated) {
+  if (isSimulated) return false;
+  const normUser = String(user || '').trim().toLowerCase();
+  if (!normUser) return false;
+  const key = `${eventType}:${normUser}`;
+  if (sessionSocialTriggered.has(key)) return true;
+  sessionSocialTriggered.add(key);
+  return false;
+}
+
+function recordGiftProcessed(user, giftId, hasGroupId, groupId, repeatCount, coins) {
+  const now = Date.now();
+  const u = String(user || '').trim().toLowerCase();
+  lateCoalDedup.set(`${u}:${giftId}`, { ts: now, repeatCount, groupId: hasGroupId ? groupId : '' });
+  shortGiftDedup.set(`${u}:${giftId}:${repeatCount}:${coins}`, now);
+}
+
+function isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue) {
   const now = Date.now();
   if (recentGiftDedup.size > 400) {
     for (const [k, ts] of recentGiftDedup) {
       if (now - ts > 30000) recentGiftDedup.delete(k);
     }
   }
+  if (lateCoalDedup.size > 200) {
+    for (const [k, entry] of lateCoalDedup) {
+      if (now - entry.ts > LATE_COAL_WINDOW_MS) lateCoalDedup.delete(k);
+    }
+  }
+  if (shortGiftDedup.size > 300) {
+    for (const [k, ts] of shortGiftDedup) {
+      if (now - ts > SHORT_GIFT_DEDUP_MS) shortGiftDedup.delete(k);
+    }
+  }
+
+  const u = String(user || '').trim().toLowerCase();
+  if (isRepeatEndTrue) {
+    const prevCoal = lateCoalDedup.get(`${u}:${data.giftId}`);
+    if (
+      prevCoal &&
+      now - prevCoal.ts < LATE_COAL_WINDOW_MS &&
+      repeatCount <= prevCoal.repeatCount &&
+      (!hasGroupId || !prevCoal.groupId || groupId === prevCoal.groupId)
+    ) {
+      return true;
+    }
+  }
+
+  const shortKey = `${u}:${data.giftId}:${repeatCount}:${coins}`;
+  const prevShort = shortGiftDedup.get(shortKey);
+  if (prevShort && now - prevShort < SHORT_GIFT_DEDUP_MS) {
+    return true;
+  }
+
   const keys = [];
   const msgId = data.common?.msgId || data.msgId || data.common?.msg_id;
   if (msgId && String(msgId) !== '0') keys.push(`msg:${msgId}`);
   const orderId = data.orderId || data.order_id;
-  if (orderId && String(orderId) !== '0' && isRepeatEndTrue) keys.push(`ord:${orderId}`);
-  const groupId = data.groupId || data.group_id;
-  if (groupId && String(groupId) !== '0') {
-    keys.push(`grp:${user}:${data.giftId}:${groupId}:${repeatCount}`);
+  if (orderId && String(orderId) !== '0') keys.push(`ord:${orderId}`);
+  if (hasGroupId && groupId) {
+    keys.push(`grp:${user}:${data.giftId}:${groupId}`);
   }
   for (const k of keys) {
     const prev = recentGiftDedup.get(k);
@@ -561,32 +624,8 @@ function isDuplicateGiftEvent(data, user, repeatCount, isRepeatEndTrue) {
   return false;
 }
 
-function handleGift(data) {
-  let fallbackCoins = 0;
-  let knownGift = null;
-  if (data.giftId) {
-    knownGift = availableGifts.find(g => g.id === data.giftId || String(g.id) === String(data.giftId));
-    if (knownGift) fallbackCoins = knownGift.coins || knownGift.diamondCount || knownGift.diamond_count || 0;
-  }
-
-  const unitCoins = data.diamondCount || data.giftValue || data.giftDetails?.diamondCount || data.gift?.diamondCount || data.gift?.diamond_count || fallbackCoins || 1;
-  const repeatCount = Number(data.repeatCount || data.repeat_count || 1);
-  const coins = data.totalCoins || (unitCoins * repeatCount);
-  const userMeta = extractUserMeta(data);
-  const user = userMeta.uniqueId;
-  const giftName = data.giftName || data.giftDetails?.giftName || data.gift?.name || knownGift?.name || `Gift #${data.giftId}`;
-
-  // Only trigger on streak end (or immediately for non-streakable gifts)
-  const rawGiftType = data.giftType ?? data.giftDetails?.giftType ?? data.gift?.gift_type ?? data.gift?.type ?? data.extendedGiftInfo?.type;
-  const giftType = rawGiftType !== undefined && rawGiftType !== null ? Number(rawGiftType) : undefined;
-  const isStreakable = giftType === 1 || data.gift?.combo === true;
-  const rawRepeatEnd = data.repeatEnd ?? data.repeat_end ?? data.gift?.repeat_end;
-  const isRepeatEndTrue = rawRepeatEnd === true || rawRepeatEnd === 1 || rawRepeatEnd === '1';
-  const isRepeatEndFalse = rawRepeatEnd === false || rawRepeatEnd === 0 || rawRepeatEnd === '0';
-
-  if (isStreakable && !isRepeatEndTrue) return;
-  if (!isStreakable && giftType === undefined && isRepeatEndFalse) return;
-  if (isDuplicateGiftEvent(data, user, repeatCount, isRepeatEndTrue)) return;
+function processGiftFinal(data, ctx) {
+  const { knownGift, unitCoins, repeatCount, coins, userMeta, user, giftName } = ctx;
 
   roomStats.gifts++;
   const giftImage = knownGift?.image || data.giftPictureUrl || '';
@@ -622,8 +661,10 @@ function handleGift(data) {
 
   const vars = { user, nickname: userMeta.nickname, giftName, giftId: data.giftId, coins, repeatCount };
   if (actionEngine) {
-    actionEngine.dispatchEvent('gift', vars, userMeta);
-    actionEngine.dispatchEvent('coin_range', vars, userMeta);
+    const matchedGiftActions = actionEngine.dispatchEvent('gift', vars, userMeta);
+    if (matchedGiftActions === 0) {
+      actionEngine.dispatchEvent('coin_range', vars, userMeta);
+    }
   }
 
   const effect = effectMap.resolveGiftById(data.giftId, coins, userMeta);
@@ -638,7 +679,7 @@ function handleGift(data) {
           user,
           source: 'gift',
           priority: coins >= 5 ? 'high' : 'normal',
-          data: { giftName, coins: entryCoins, giftId: data.giftId, repeatCount: 1 }
+          data: { giftName, coins: entryCoins, giftId: data.giftId, repeatCount: 1, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
         });
         return;
       }
@@ -659,15 +700,141 @@ function handleGift(data) {
         user,
         source: 'gift',
         priority: coins >= 100 ? 'high' : 'normal',
-        data: { giftName, coins, giftId: data.giftId, repeatCount }
+        data: { giftName, coins, giftId: data.giftId, repeatCount, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
       });
     }
   }
 }
 
+function handleGift(data) {
+  let fallbackCoins = 0;
+  let knownGift = null;
+  if (data.giftId) {
+    knownGift = availableGifts.find(g => g.id === data.giftId || String(g.id) === String(data.giftId));
+    if (knownGift) fallbackCoins = knownGift.coins || knownGift.diamondCount || knownGift.diamond_count || 0;
+  }
+
+  const unitCoins = data.diamondCount || data.giftValue || data.giftDetails?.diamondCount || data.gift?.diamondCount || data.gift?.diamond_count || fallbackCoins || 1;
+  const repeatCount = Number(data.repeatCount || data.repeat_count || 1);
+  const coins = data.totalCoins || (unitCoins * repeatCount);
+  const userMeta = extractUserMeta(data);
+  const user = userMeta.uniqueId;
+  const giftName = data.giftName || data.giftDetails?.giftName || data.gift?.name || knownGift?.name || `Gift #${data.giftId}`;
+
+  const rawGiftType = data.giftType ?? data.giftDetails?.giftType ?? data.gift?.gift_type ?? data.gift?.type ?? data.extendedGiftInfo?.type;
+  const giftType = rawGiftType !== undefined && rawGiftType !== null ? Number(rawGiftType) : undefined;
+  const giftCombo = Boolean(data.giftDetails?.combo ?? data.gift?.combo ?? data.extendedGiftInfo?.combo);
+  const isStreakable = giftType === 1 || giftCombo;
+  const isExplicitNonStreakable = !isStreakable && (giftType !== undefined && giftType !== 0);
+  const rawRepeatEnd = data.repeatEnd ?? data.repeat_end ?? data.gift?.repeat_end;
+  const isRepeatEndTrue = rawRepeatEnd === true || rawRepeatEnd === 1 || rawRepeatEnd === '1';
+  const isRepeatEndFalse = rawRepeatEnd === false || rawRepeatEnd === 0 || rawRepeatEnd === '0';
+  const isSimulated = Boolean(data._simulated);
+
+  const rawGroupId = data.groupId || data.group_id;
+  const hasGroupId = Boolean(rawGroupId && String(rawGroupId) !== '0');
+  const groupId = hasGroupId ? String(rawGroupId) : '';
+  const streakKey = hasGroupId ? `grp:${user}:${data.giftId}:${groupId}` : `nogrp:${user}:${data.giftId}`;
+  const msgId = data.common?.msgId || data.msgId || data.common?.msg_id || '';
+  const orderId = data.orderId || data.order_id || '';
+
+  if (!isSimulated) {
+    console.log(`[Gift:In] user=${user} id=${data.giftId} type=${rawGiftType ?? 'undef'} combo=${giftCombo} repeat=${repeatCount} repeatEnd=${rawRepeatEnd ?? 'undef'} group=${groupId || '-'} order=${orderId || '-'} msg=${msgId || '-'}`);
+  }
+
+  const ctx = { knownGift, unitCoins, repeatCount, coins, userMeta, user, giftName };
+
+  // Branch 1: Simulated click or explicitly non-streakable gift (unless repeatEnd === false)
+  if (isSimulated || (isExplicitNonStreakable && !isRepeatEndFalse)) {
+    if (!isSimulated && isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue)) {
+      return;
+    }
+    if (!isSimulated) {
+      recordGiftProcessed(user, data.giftId, hasGroupId, groupId, repeatCount, coins);
+    }
+    processGiftFinal(data, ctx);
+    return;
+  }
+
+  // Branch 2: Explicitly streakable gift (giftType === 1 or combo === true) -> wait for repeatEnd: true/1
+  if (isStreakable) {
+    if (!isRepeatEndTrue) return;
+    if (isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue)) {
+      return;
+    }
+    recordGiftProcessed(user, data.giftId, hasGroupId, groupId, repeatCount, coins);
+    processGiftFinal(data, ctx);
+    return;
+  }
+
+  // Branch 3: Uncertain metadata (e.g. proto3 giftType omitted/0 & repeatEnd omitted/0) -> coalesce streak window
+  const existing = pendingGiftStreaks.get(streakKey);
+  if (isRepeatEndTrue) {
+    if (existing) {
+      clearTimeout(existing.timer);
+      pendingGiftStreaks.delete(streakKey);
+    }
+    const finalData = existing && existing.ctx.repeatCount > repeatCount ? existing.data : data;
+    const finalCtx = existing && existing.ctx.repeatCount > repeatCount ? existing.ctx : ctx;
+    if (isDuplicateGiftEvent(finalData, user, hasGroupId, groupId, finalCtx.repeatCount, finalCtx.coins, true)) {
+      return;
+    }
+    recordGiftProcessed(user, finalData.giftId, hasGroupId, groupId, finalCtx.repeatCount, finalCtx.coins);
+    processGiftFinal(finalData, finalCtx);
+    return;
+  }
+
+  if (existing) {
+    const isHigherRepeat = repeatCount > existing.ctx.repeatCount;
+    if (isHigherRepeat) {
+      existing.data = data;
+      existing.ctx = ctx;
+      clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => {
+        const entry = pendingGiftStreaks.get(streakKey);
+        if (!entry) return;
+        pendingGiftStreaks.delete(streakKey);
+        if (isDuplicateGiftEvent(entry.data, user, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins, false)) {
+          return;
+        }
+        recordGiftProcessed(user, entry.data.giftId, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins);
+        processGiftFinal(entry.data, entry.ctx);
+      }, GIFT_COALESCE_MS);
+    }
+    return;
+  }
+
+  // Check if this identical packet already passed recently (e.g. duplicate repeatEnd:0 with same msgId/orderId/groupId)
+  const preMsgKey = msgId && String(msgId) !== '0' ? `msg:${msgId}` : '';
+  const preOrdKey = orderId && String(orderId) !== '0' ? `ord:${orderId}` : '';
+  const preGrpKey = hasGroupId ? `grp:${user}:${data.giftId}:${groupId}` : '';
+  const now = Date.now();
+  if ((preMsgKey && recentGiftDedup.get(preMsgKey) && now - recentGiftDedup.get(preMsgKey) < 30000) ||
+      (preOrdKey && recentGiftDedup.get(preOrdKey) && now - recentGiftDedup.get(preOrdKey) < 30000) ||
+      (preGrpKey && recentGiftDedup.get(preGrpKey) && now - recentGiftDedup.get(preGrpKey) < 30000)) {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    const entry = pendingGiftStreaks.get(streakKey);
+    if (!entry) return;
+    pendingGiftStreaks.delete(streakKey);
+    if (isDuplicateGiftEvent(entry.data, user, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins, false)) {
+      return;
+    }
+    recordGiftProcessed(user, entry.data.giftId, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins);
+    processGiftFinal(entry.data, entry.ctx);
+  }, GIFT_COALESCE_MS);
+  pendingGiftStreaks.set(streakKey, { data, ctx, timer, startedAt: now });
+}
+
 function handleFollow(data) {
   const userMeta = extractUserMeta(data);
   const user = userMeta.uniqueId;
+  if (isSocialAlreadyTriggered('follow', user, Boolean(data?._simulated))) {
+    console.log(`[Follow:Dedup] Skipping repeat follow trigger for @${user} in this live session`);
+    return;
+  }
   roomStats.followers++;
   const ev = { time: Date.now(), type: 'follow', user };
   pushEvent(ev);
@@ -692,7 +859,7 @@ function handleFollow(data) {
     executeChainedActions(effect, vars);
     if (!effect.skipGameEffect) {
       console.log(`[Follow] ${user} → ${effect.id}`);
-      enqueueGameEffect(effect, { user, source: 'follow' });
+      enqueueGameEffect(effect, { user, source: 'follow', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
     }
   }
 }
@@ -700,6 +867,10 @@ function handleFollow(data) {
 function handleShare(data) {
   const userMeta = extractUserMeta(data);
   const user = userMeta.uniqueId;
+  if (isSocialAlreadyTriggered('share', user, Boolean(data?._simulated))) {
+    console.log(`[Share:Dedup] Skipping repeat share trigger for @${user} in this live session`);
+    return;
+  }
   roomStats.shares++;
   const ev = { time: Date.now(), type: 'share', user };
   pushEvent(ev);
@@ -718,7 +889,7 @@ function handleShare(data) {
     executeChainedActions(effect, vars);
     if (!effect.skipGameEffect) {
       console.log(`[Share] ${user} → ${effect.id}`);
-      enqueueGameEffect(effect, { user, source: 'share' });
+      enqueueGameEffect(effect, { user, source: 'share', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
     }
   }
 }
@@ -726,6 +897,10 @@ function handleShare(data) {
 function handleRepost(data) {
   const userMeta = extractUserMeta(data);
   const user = userMeta.uniqueId;
+  if (isSocialAlreadyTriggered('repost', user, Boolean(data?._simulated))) {
+    console.log(`[Repost:Dedup] Skipping repeat repost trigger for @${user} in this live session`);
+    return;
+  }
   roomStats.reposts++;
   const ev = { time: Date.now(), type: 'repost', user };
   pushEvent(ev);
@@ -740,7 +915,7 @@ function handleRepost(data) {
     executeChainedActions(effect, vars);
     if (!effect.skipGameEffect) {
       console.log(`[Repost] ${user} → ${effect.id}`);
-      enqueueGameEffect(effect, { user, source: 'repost' });
+      enqueueGameEffect(effect, { user, source: 'repost', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
     }
   }
 }
@@ -759,7 +934,7 @@ function handleMember(data) {
   const effects = effectMap.resolveEvent('member', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'member' });
+    enqueueGameEffect(effect, { user, source: 'member', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 }
 
@@ -785,14 +960,14 @@ function handleLike(data) {
   const effects = effectMap.resolveLikes(count);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'like', data: { count } });
+    enqueueGameEffect(effect, { user, source: 'like', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 
   // Resolve standard 'like' social event (triggers on every like batch)
   const socialEffects = effectMap.resolveEvent('like', userMeta);
   for (const effect of socialEffects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'like_event', data: { count } });
+    enqueueGameEffect(effect, { user, source: 'like_event', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 }
 
@@ -862,7 +1037,7 @@ function handleChat(data) {
     executeChainedActions(effect, vars);
     if (!effect.skipGameEffect) {
       console.log(`[ChatCmd] ${user} ("${comment}") → ${effect.id}`);
-      enqueueGameEffect(effect, { user, source: 'chat', data: { comment } });
+      enqueueGameEffect(effect, { user, source: 'chat', data: { comment, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
     }
   }
 }
@@ -886,7 +1061,7 @@ function handleSubscribe(data) {
   const effects = effectMap.resolveEvent('subscribe', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'subscribe', priority: 'high' });
+    enqueueGameEffect(effect, { user, source: 'subscribe', priority: 'high', data: { subMonth, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 }
 
@@ -906,7 +1081,7 @@ function handleEmote(data) {
   const effects = effectMap.resolveEvent('emote', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'emote' });
+    enqueueGameEffect(effect, { user, source: 'emote', data: { emoteId, emoteUrl, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 }
 
@@ -924,7 +1099,7 @@ function handleEnvelope(data) {
   const effects = effectMap.resolveEvent('envelope', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'envelope' });
+    enqueueGameEffect(effect, { user, source: 'envelope', data: { coins, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
   }
 }
 
@@ -1040,6 +1215,12 @@ async function connectTikTok(username, requestedMode) {
   }
   isConnected = false;
   currentUsername = username;
+  const cleanLiveUser = String(username || '').trim().toLowerCase();
+  if (cleanLiveUser && cleanLiveUser !== activeLiveSessionUser) {
+    activeLiveSessionUser = cleanLiveUser;
+    sessionSocialTriggered.clear();
+    console.log(`[Session] Started new live session tracking for @${cleanLiveUser} (1x follow/share/repost per user)`);
+  }
   if (requestedMode) connectionMode = requestedMode;
   sendToMod({ type: 'auth', username: currentUsername });
   httpBridgeDriver.setAuthUsername(currentUsername).catch(() => {});
@@ -1211,30 +1392,33 @@ async function connectTikTokConnector(username) {
     console.log(`[TikTok] Connected to @${username} via Eulerstream Signed Direct WS (Room: ${state.roomId})`);
     broadcastDash({ type: 'state', isConnected, activeConnectionProvider, currentUsername: username, roomStats, roomId: state.roomId });
 
-    conn.on('gift', (data) => handleGift(data));
-    conn.on('like', (data) => handleLike(data));
-    conn.on('follow', (data) => handleFollow(data));
-    conn.on('share', (data) => handleShare(data));
+    conn.on('gift', (data) => { if (tiktokConnection === conn) handleGift(data); });
+    conn.on('like', (data) => { if (tiktokConnection === conn) handleLike(data); });
+    conn.on('follow', (data) => { if (tiktokConnection === conn) handleFollow(data); });
+    conn.on('share', (data) => { if (tiktokConnection === conn) handleShare(data); });
     conn.on('social', (data) => {
+      if (tiktokConnection !== conn) return;
       const action = String(data.action ?? '');
       const displayType = String(data.common?.displayType || data.displayType || '').toLowerCase();
       if (action === '1' || displayType.includes('follow')) handleFollow(data);
       else if (action === '3' || displayType.includes('share')) handleShare(data);
       else handleRepost(data);
     });
-    conn.on('member', (data) => handleMember(data));
-    conn.on('chat', (data) => handleChat(data));
-    conn.on('roomUser', (data) => handleRoomUser(data));
-    conn.on('subscribe', (data) => handleSubscribe(data));
-    conn.on('emote', (data) => handleEmote(data));
-    conn.on('envelope', (data) => handleEnvelope(data));
-    conn.on('questionNew', (data) => handleQuestion(data));
-    conn.on('linkMicBattle', (data) => handleBattle(data));
-    conn.on('linkMicArmies', (data) => handleBattle(data));
+    conn.on('member', (data) => { if (tiktokConnection === conn) handleMember(data); });
+    conn.on('chat', (data) => { if (tiktokConnection === conn) handleChat(data); });
+    conn.on('roomUser', (data) => { if (tiktokConnection === conn) handleRoomUser(data); });
+    conn.on('subscribe', (data) => { if (tiktokConnection === conn) handleSubscribe(data); });
+    conn.on('emote', (data) => { if (tiktokConnection === conn) handleEmote(data); });
+    conn.on('envelope', (data) => { if (tiktokConnection === conn) handleEnvelope(data); });
+    conn.on('questionNew', (data) => { if (tiktokConnection === conn) handleQuestion(data); });
+    conn.on('linkMicBattle', (data) => { if (tiktokConnection === conn) handleBattle(data); });
+    conn.on('linkMicArmies', (data) => { if (tiktokConnection === conn) handleBattle(data); });
     emitLiveStatus('connected', username);
     conn.on('streamEnd', () => {
       if (tiktokConnection !== conn) return;
       isConnected = false;
+      activeLiveSessionUser = '';
+      sessionSocialTriggered.clear();
       emitLiveStatus('streamEnd', currentUsername);
       currentUsername = '';
       broadcastDash({ type: 'state', isConnected: false, currentUsername: '', roomStats });
@@ -1261,6 +1445,8 @@ async function connectTikTokConnector(username) {
 function disconnectTikTok() {
   manualDisconnect = true;
   isConnecting = false;
+  activeLiveSessionUser = '';
+  sessionSocialTriggered.clear();
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   if (tiktokConnection) {
     try {
@@ -1943,7 +2129,7 @@ app.post('/api/test-effect', (req, res) => {
   enqueueGameEffect(effect, {
     user: testUser,
     source: source || 'test',
-    data: { macro: effect.macro, command: effect.command }
+    data: { macro: effect.macro, command: effect.command, avatar: req.body?.avatar || '' }
   });
 
   res.json({
@@ -1960,19 +2146,19 @@ app.post('/api/simulate', (req, res) => {
   const { type, user = 'AgivaTester', giftId = 5655, giftName = 'Rose', coins = 1, count = 100, comment = '!lompat', amount = 10000, platform = 'saweria', subMonth = 1 } = req.body;
   switch (type) {
     case 'gift':
-      handleGift({ uniqueId: user, giftId: Number(giftId), giftName, diamondCount: Number(coins), repeatCount: 1, repeatEnd: true });
+      handleGift({ uniqueId: user, giftId: Number(giftId), giftName, diamondCount: Number(coins), repeatCount: 1, repeatEnd: true, _simulated: true });
       break;
     case 'like':
       handleLike({ uniqueId: user, likeCount: Number(count) || 50 });
       break;
     case 'follow':
-      handleFollow({ uniqueId: user });
+      handleFollow({ uniqueId: user, _simulated: true });
       break;
     case 'share':
-      handleShare({ uniqueId: user });
+      handleShare({ uniqueId: user, _simulated: true });
       break;
     case 'repost':
-      handleRepost({ uniqueId: user });
+      handleRepost({ uniqueId: user, _simulated: true });
       break;
     case 'chat':
       handleChat({ uniqueId: user, comment });
@@ -2851,16 +3037,16 @@ app.post('/api/open-external', (req, res) => {
   res.json({ success: true, opened: false, mode: 'browser', url });
 });
 
-// ─── Phase 4: TikFinity Event API (:21213) Example Script Downloads ──────────
+// ─── Phase 4: Event API (:21213) Example Script Downloads ────────────────────
 app.get('/api/compat-ports/example.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="agiva-tikfinity-21213-client.js"');
+  res.setHeader('Content-Disposition', 'attachment; filename="agiva-event-api-21213-client.js"');
   res.send(compatBridge.getExampleScript('js'));
 });
 
 app.get('/api/compat-ports/example.py', (req, res) => {
   res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="agiva-tikfinity-21213-client.py"');
+  res.setHeader('Content-Disposition', 'attachment; filename="agiva-event-api-21213-client.py"');
   res.send(compatBridge.getExampleScript('py'));
 });
 
@@ -3271,7 +3457,7 @@ app.get('/', (req, res) => res.redirect('/dashboard'));
 httpServer.listen(DASHBOARD_PORT, () => {
   console.log('');
   console.log('╔════════════════════════════════════════════════════════╗');
-  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.8      ║');
+  console.log('║   🎮 Agiva Universal Streamer Mod Bridge — v1.7.10     ║');
   console.log('╚════════════════════════════════════════════════════════╝');
   console.log(`  📊 Dashboard:   http://localhost:${DASHBOARD_PORT}/dashboard`);
   console.log(`  📺 OBS Overlay: http://localhost:${DASHBOARD_PORT}/overlay`);

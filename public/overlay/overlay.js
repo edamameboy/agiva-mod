@@ -732,7 +732,7 @@ function renderActiveWidget() {
     if (galleryPageIdx >= totalPages) galleryPageIdx = 0;
     const pageItems = items.slice(galleryPageIdx * perPage, (galleryPageIdx + 1) * perPage);
 
-    // Map IndoFinity vertical offset slider (default 100 / 130) relative to gift image bottom
+    // Map vertical offset slider (default 100 / 130) relative to gift image bottom
     const titleMarginTop = Math.round(titleOffsetY - 108);
     const counterMarginTop = Math.round(counterOffsetY - titleOffsetY - fontSize * 0.95);
     const layoutClass = layoutMode === 'horizontal'

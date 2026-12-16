@@ -169,7 +169,7 @@ class CompatBridgeServer {
 
     this.wsHttp.listen(port, '127.0.0.1', () => {
       this.status.ws62024 = { running: true, port, clients: 0, error: '' };
-      console.log(`[CompatBridge] IndoFinity/TikFinity Raw WS Bridge listening on ws://127.0.0.1:${port}`);
+      console.log(`[CompatBridge] Raw WS Bridge listening on ws://127.0.0.1:${port}`);
     });
   }
 
@@ -275,7 +275,7 @@ class CompatBridgeServer {
 
         sendJson(200, {
           ok: true,
-          service: 'Agiva Local API v1 (IndoFinity/TikFinity Compatible)',
+          service: 'Agiva Local API v1',
           endpoints: ['/v1/interaksi', '/v1/timer', '/v1/spin', '/v1/winlose', '/v1/soundboard', '/v1/giveaway']
         });
       });
@@ -298,7 +298,7 @@ class CompatBridgeServer {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
-        service: 'Agiva TikFinity Event API Bridge',
+        service: 'Agiva Event API Bridge',
         port,
         wsUrl: `ws://127.0.0.1:${port}/`,
         events: ['chat', 'gift', 'like', 'follow', 'share', 'subscribe', 'member', 'emote', 'envelope', 'donation', 'interaksi']
@@ -311,7 +311,7 @@ class CompatBridgeServer {
       try {
         ws.send(JSON.stringify({
           event: 'connected',
-          data: { service: 'Agiva TikFinity Event API Bridge', port }
+          data: { service: 'Agiva Event API Bridge', port }
         }));
       } catch {}
 
@@ -321,10 +321,10 @@ class CompatBridgeServer {
           const ev = msg.event || msg.type || '';
           const d = msg.data || msg;
           if (ev === 'triggerEffect' && d.effectId) {
-            this.triggerEffect(d.effectId, d.user || 'TikFinityAPI', 'tikfinity_21213');
+            this.triggerEffect(d.effectId, d.user || 'EventAPI', 'event_api_21213');
             ws.send(JSON.stringify({ event: 'ack', data: { triggered: d.effectId } }));
           } else if (ev === 'tts' && d.text && this.audioTtsDriver) {
-            this.audioTtsDriver.speak(String(d.text), { user: d.user || 'TikFinityAPI' }, true);
+            this.audioTtsDriver.speak(String(d.text), { user: d.user || 'EventAPI' }, true);
             ws.send(JSON.stringify({ event: 'ack', data: { spoke: d.text } }));
           } else if (ev === 'playSound' && d.soundId && this.audioTtsDriver) {
             this.audioTtsDriver.playSound(String(d.soundId));
@@ -343,7 +343,7 @@ class CompatBridgeServer {
 
     this.tfHttp.listen(port, '127.0.0.1', () => {
       this.status.tf21213 = { running: true, port, clients: 0, error: '' };
-      console.log(`[CompatBridge] TikFinity Event API Bridge listening on ws://127.0.0.1:${port}/`);
+      console.log(`[CompatBridge] Event API Bridge listening on ws://127.0.0.1:${port}/`);
     });
   }
 
@@ -371,12 +371,12 @@ class CompatBridgeServer {
   }
 
   /**
-   * Generate starter client script for TikFinity Event API (:21213)
+   * Generate starter client script for Event API (:21213)
    */
   getExampleScript(lang = 'js') {
     const port = Number(this.config.tikfinityPort) || 21213;
     if (lang === 'py' || lang === 'python') {
-      return `# Agiva Mod — TikFinity Event API Python Client (ws://127.0.0.1:${port}/)
+      return `# Agiva Mod — Event API Python Client (ws://127.0.0.1:${port}/)
 # Install dependency: pip install websocket-client
 import json
 import websocket
@@ -405,13 +405,13 @@ if __name__ == "__main__":
 `;
     }
 
-    return `// Agiva Mod — TikFinity Event API JavaScript Client (ws://127.0.0.1:${port}/)
+    return `// Agiva Mod — Event API JavaScript Client (ws://127.0.0.1:${port}/)
 // Works in Browser or Node.js (npm i ws)
 const WebSocketClient = typeof WebSocket !== 'undefined' ? WebSocket : require('ws');
 const ws = new WebSocketClient('ws://127.0.0.1:${port}/');
 
 ws.onopen = () => {
-  console.log('[Agiva] Connected to TikFinity Event API Bridge (:21213)');
+  console.log('[Agiva] Connected to Event API Bridge (:21213)');
 };
 
 ws.onmessage = (e) => {

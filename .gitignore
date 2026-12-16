@@ -35,6 +35,9 @@ mod-src-*/obj/
 *.suo
 .vs/
 
+# Rust build artifacts
+mod-src-*/target/
+
 # Runtime & user-uploaded media / databases
 public/media/
 data/actions-config.json

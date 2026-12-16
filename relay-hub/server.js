@@ -154,7 +154,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
             creatorId: slug,
             connectedAt: currentEntry?.connectedAt || Date.now(),
             lastSeenAt: Date.now(),
-            appVersion: String(msg.appVersion || '1.7.8'),
+            appVersion: String(msg.appVersion || '1.7.10'),
             lastState: msg.initialState || currentEntry?.lastState || null,
             viewers: existingViewers,
             pendingHttp: currentEntry?.pendingHttp || new Map()
@@ -394,7 +394,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>🌐 Agiva Multi-Creator Relay Hub — ZimaOS</title>
+  <title>🌐 Agiva Multi-Creator Relay Hub</title>
   <style>
     body{margin:0;min-height:100vh;background:#0b0f19;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
     .card{max-width:640px;width:100%;background:#131b2e;border:2px solid #26324d;border-radius:18px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
@@ -410,7 +410,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
   <div class="card">
     <span class="badge">● RELAY HUB ONLINE (${summary.onlineCreators} CREATOR AKTIF)</span>
     <h1>🌐 Agiva Multi-Creator Relay Hub</h1>
-    <p>Server Relay ZimaOS aktif. Semua creator yang membuka aplikasi <strong>Agiva Mod</strong> otomatis tersambung ke domain ini tanpa perlu setting Cloudflare Tunnel di PC masing-masing.</p>
+    <p>Server Relay aktif. Semua creator yang membuka aplikasi <strong>Agiva Mod</strong> otomatis tersambung ke domain ini tanpa perlu setting Cloudflare Tunnel di PC masing-masing.</p>
     <div class="box">
       <strong>📌 Format URL Otomatis Per Creator:</strong><br><br>
       • <strong>Overlay OBS / TikTok Live Studio:</strong><br>
@@ -487,7 +487,7 @@ if (require.main === module) {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log('╔══════════════════════════════════════════════════════════════╗');
-    console.log('║   🌐 Agiva Multi-Creator Relay Hub (ZimaOS) — Port :' + PORT + '     ║');
+    console.log('║   🌐 Agiva Multi-Creator Relay Hub — Port :' + PORT + '               ║');
     console.log('╚══════════════════════════════════════════════════════════════╝');
     console.log(`  🔗 Status Page:   http://0.0.0.0:${PORT}/`);
     console.log(`  🔌 Agent WS:      ws://0.0.0.0:${PORT}/relay-agent`);

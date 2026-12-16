@@ -1,0 +1,264 @@
+{
+  "id": "default",
+  "name": "Default (Balanced Live)",
+  "gameId": "QuadrillionCarrots",
+  "description": "Preset seimbang untuk live TikTok Quadrillion Carrots (Spam 1 koin, Penjara Pemain, Buff, Chaos & Gacha)",
+  "giftMappings": [
+    {
+      "id": "tier_1",
+      "label": "Rose -> Tanam Ulang Wortel Sekitar",
+      "giftId": 5655,
+      "effectId": "replant_nearby",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_2",
+      "label": "TikTok -> Getok Rake / Mental Kecil",
+      "giftId": 5269,
+      "effectId": "carrot_pop_bonk",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_3",
+      "label": "Heart Me -> Gacha Wortel Misteri",
+      "giftId": 7934,
+      "effectId": "gacha",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_4",
+      "label": "Finger Heart -> Wortel Bom Mengejar!",
+      "giftId": 5487,
+      "effectId": "spawn_explosive_carrot",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_5",
+      "label": "Rosa -> Penjara Pemain (10s)",
+      "giftId": 8913,
+      "effectId": "player_jail",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_6",
+      "label": "Perfume -> Jumpscare Mandragora!",
+      "giftId": 5658,
+      "effectId": "mandragora_jumpscare",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_7",
+      "label": "Doughnut -> Panen Turbo (12s)",
+      "giftId": 5879,
+      "effectId": "harvest_frenzy",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_8",
+      "label": "Confetti -> Panen Ledakan Massal!",
+      "giftId": 5585,
+      "effectId": "mega_harvest_blast",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_9",
+      "label": "Hand Heart -> Tutup Game Paksa!",
+      "giftId": 5660,
+      "effectId": "force_close",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_10",
+      "label": "GG -> Robot Pencabut Wortel (Viewer)",
+      "giftId": 6064,
+      "effectId": "spawn_plucker_robot",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "tier_11",
+      "label": "Ice Cream Cone -> Robot Penanam Wortel (Viewer)",
+      "giftId": 5827,
+      "effectId": "spawn_planter_robot",
+      "allowedRole": "everyone",
+      "allowedUsers": "",
+      "multiplyByRepeat": false,
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "coinTiers": [
+    {
+      "id": "coin_1",
+      "minCoins": 1,
+      "maxCoins": 9,
+      "effectId": "replant_nearby",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_2",
+      "minCoins": 10,
+      "maxCoins": 49,
+      "effectId": "player_jail",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    },
+    {
+      "id": "coin_3",
+      "minCoins": 50,
+      "maxCoins": 999999,
+      "effectId": "spill_carrots",
+      "soundId": "",
+      "actionId": "",
+      "overlayScreen": 1,
+      "spinWheel": false,
+      "enabled": true
+    }
+  ],
+  "socialEvents": [
+    {
+      "eventType": "follow",
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "eventType": "share",
+      "effectId": "vacuum_carrots",
+      "enabled": true
+    },
+    {
+      "eventType": "repost",
+      "effectId": "give_coins_big",
+      "enabled": true
+    }
+  ],
+  "eventMappings": {
+    "follow": {
+      "effectId": "gacha",
+      "enabled": true
+    },
+    "member": {
+      "effectId": "double_money",
+      "enabled": false
+    },
+    "like": {
+      "thresholds": [
+        {
+          "count": 100,
+          "effectId": "coin_tip",
+          "enabled": true
+        },
+        {
+          "count": 300,
+          "effectId": "replant_nearby",
+          "enabled": true
+        },
+        {
+          "count": 500,
+          "effectId": "explosion_yeet",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "chatCommands": [],
+  "donationTiers": [
+    {
+      "label": "Donasi Rp 5.000+",
+      "minAmount": 5000,
+      "effectId": "gacha",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 15.000+",
+      "minAmount": 15000,
+      "effectId": "player_jail",
+      "enabled": true
+    },
+    {
+      "label": "Donasi Rp 30.000+",
+      "minAmount": 30000,
+      "effectId": "replant_current_field",
+      "enabled": true
+    }
+  ]
+}
