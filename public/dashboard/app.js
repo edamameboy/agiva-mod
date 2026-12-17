@@ -260,7 +260,7 @@ function handleServerMsg(msg) {
       setUpdateProgressUI({
         show: true,
         percent: 100,
-        status: '✅ Unduhan Selesai! Me-restart aplikasi...',
+        status: '✅ Unduhan Selesai! Membuka versi terbaru...',
         bytes: null
       });
       const mIcon = document.getElementById('modal-update-status-icon');
@@ -3081,7 +3081,7 @@ function toast(msg, type = 'info') {
 
 // ─── Helpers ──────────────────────────────────────────────
 function esc(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function timeAgo(ts) {
   const s = Math.floor((Date.now() - ts) / 1000);
@@ -3106,14 +3106,18 @@ async function openExternalUrl(url) {
 }
 
 function getTargetDownloadUrl(update) {
-  return update?.portableDownloadUrl || update?.setupDownloadUrl || (update?.assets && update.assets[0]?.downloadUrl) || '';
+  const isPortable = Boolean(update?.isPortable ?? appState?.isPortable);
+  if (isPortable) {
+    return update?.portableDownloadUrl || update?.setupDownloadUrl || (update?.assets && update.assets[0]?.downloadUrl) || '';
+  }
+  return update?.setupDownloadUrl || update?.portableDownloadUrl || (update?.assets && update.assets[0]?.downloadUrl) || '';
 }
 
 function formatUpdateModeLabel(update) {
   const isPortable = update?.isPortable ?? appState?.isPortable;
   const isPackaged = update?.isPackaged ?? update?.canAutoInstall ?? appState?.desktopStatus?.isElectron;
-  if (isPortable) return 'Portable (.exe) — Timpa Otomatis Tanpa Install Ulang';
-  if (isPackaged) return 'Desktop App (Auto-Replace & Restart)';
+  if (isPortable) return 'Portable (.exe) — Unduh Versi Baru ke Folder Kerja & Buka Otomatis';
+  if (isPackaged) return 'Desktop App — Unduh & Jalankan Installer Setup';
   return 'Web / Dev Mode (Unduh ke Temp)';
 }
 
@@ -3244,7 +3248,10 @@ async function startAutoUpdateDownload(update) {
 
   const curVer = update?.currentVersion || appState?.appVersion || '1.7.10';
   const nextVer = update?.latestVersion || 'terbaru';
-  const confirmMsg = `Unduh dan pasang Agiva Mod v${nextVer} (dari v${curVer}) secara otomatis sekarang?\n\nDi mode Portable, file .exe akan otomatis ditimpa dan aplikasi langsung me-restart tanpa perlu install ulang.`;
+  const isPortable = Boolean(update?.isPortable ?? appState?.isPortable);
+  const confirmMsg = isPortable
+    ? `Unduh Agiva Mod v${nextVer} (dari v${curVer}) ke folder kerja sekarang?\n\nFile versi baru akan langsung dibuka otomatis dan pengaturan lama tetap terbaca.`
+    : `Unduh installer Agiva Mod v${nextVer} (dari v${curVer}) dan jalankan sekarang?\n\nSemua data dan pengaturan lama akan tetap dipertahankan.`;
   if (!confirm(confirmMsg)) return;
 
   const btnAuto = document.getElementById('btn-auto-update');
@@ -3261,7 +3268,10 @@ async function startAutoUpdateDownload(update) {
   });
 
   try {
-    const res = await api('POST', '/api/update/apply', { downloadUrl: targetDownloadUrl });
+    const res = await api('POST', '/api/update/apply', {
+      downloadUrl: targetDownloadUrl,
+      latestVersion: update?.latestVersion || ''
+    });
     if (!res || !res.success) {
       isUpdateDownloading = false;
       toast(res?.error || 'Gagal memulai proses unduh pembaruan', 'error');

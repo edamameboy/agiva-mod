@@ -17,7 +17,7 @@ if (!gotTheLock) {
   process.exit(0);
 }
 
-// Keep Electron windows active without background throttling (like IndoFinity)
+// Keep Electron windows active without background throttling
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -42,6 +42,34 @@ global.agivaElectronBridge = {
       return true;
     }
     return false;
+  },
+
+  async openPath(filePath) {
+    if (!filePath || typeof shell?.openPath !== 'function') {
+      return { ok: false, error: 'shell.openPath tidak tersedia' };
+    }
+    try {
+      const errMsg = await shell.openPath(filePath);
+      return { ok: !errMsg, error: errMsg || '' };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Gagal membuka file' };
+    }
+  },
+
+  showItemInFolder(filePath) {
+    if (filePath && typeof shell?.showItemInFolder === 'function') {
+      shell.showItemInFolder(filePath);
+      return true;
+    }
+    return false;
+  },
+
+  releaseSingleInstanceLock() {
+    try {
+      if (typeof app?.releaseSingleInstanceLock === 'function') {
+        app.releaseSingleInstanceLock();
+      }
+    } catch {}
   },
 
   async selectFolder(defaultPath) {

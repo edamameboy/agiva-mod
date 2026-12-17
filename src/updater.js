@@ -469,184 +469,131 @@ function downloadFile(url, destPath, onProgress) {
 }
 
 /**
- * Escape single quotes inside PowerShell single-quoted string literals
+ * Sanitize and resolve update download destination cleanly:
+ * - Portable mode: save into the same folder as the current portable .exe (shares `agiva-data/`)
+ * - Setup / Dev mode: save installer into dedicated temp update folder
  */
-function escapePsSingleQuoted(str) {
-  return String(str).replace(/'/g, "''");
+function resolveUpdateDestination(targetUrl, { isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR), remoteVersion = '' } = {}) {
+  let fileName = '';
+  try {
+    const parsed = new URL(targetUrl);
+    const rawBase = decodeURIComponent(path.basename(parsed.pathname || ''));
+    if (rawBase && rawBase.toLowerCase().endsWith('.exe')) {
+      fileName = rawBase.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+    }
+  } catch {}
+
+  const verTag = String(remoteVersion || 'update').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!fileName) {
+    fileName = `Agiva-Mod-${verTag}-${isPortable ? 'portable' : 'setup'}.exe`;
+  }
+
+  if (isPortable && process.env.PORTABLE_EXECUTABLE_DIR) {
+    const targetDir = path.resolve(process.env.PORTABLE_EXECUTABLE_DIR);
+    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    let destPath = path.join(targetDir, fileName);
+    const currentExe = process.env.PORTABLE_EXECUTABLE_FILE ? path.resolve(process.env.PORTABLE_EXECUTABLE_FILE) : '';
+    if (currentExe && path.resolve(destPath).toLowerCase() === currentExe.toLowerCase()) {
+      const altName = `Agiva-Mod-${verTag || Date.now()}-new-portable.exe`;
+      destPath = path.join(targetDir, altName);
+    }
+    return destPath;
+  }
+
+  const updateTmpDir = path.join(os.tmpdir(), 'Agiva-Mod-Update');
+  if (!fs.existsSync(updateTmpDir)) fs.mkdirSync(updateTmpDir, { recursive: true });
+  return path.join(updateTmpDir, fileName);
 }
 
 /**
- * Execute hidden Windows PowerShell handoff script to replace running executable and restart cleanly
+ * Launch downloaded executable directly via Electron shell (zero hidden scripts) and quit cleanly
  */
-function performSelfRestart(newExePath, options = {}) {
+function launchDownloadedUpdate(downloadedExePath, options = {}) {
   const {
     skipExit = false,
-    targetExeOverride = null,
-    pidOverride = null
+    onBeforeExit = null,
+    forceLaunch = false
   } = options || {};
 
   const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
-  const targetExe = targetExeOverride || process.env.PORTABLE_EXECUTABLE_FILE || (paths.isPackaged ? process.execPath : null);
+  const isPackaged = Boolean(paths.isPackaged);
 
-  // If running in development (pure Node.js / non-packaged)
-  if (!targetExe) {
+  if (!isPortable && !isPackaged && !forceLaunch) {
     return {
       success: true,
       mode: 'dev',
-      message: `File update berhasil diunduh ke: ${newExePath}. Silakan jalankan file tersebut secara manual.`,
-      newExePath
+      message: `File update berhasil diunduh ke: ${downloadedExePath}. Silakan jalankan file tersebut secara manual.`,
+      newExePath: downloadedExePath
     };
   }
 
-  const pid = Number(pidOverride) || process.pid;
-  const ps1Path = path.join(os.tmpdir(), `agiva_updater_${Date.now()}.ps1`);
-  const logPath = path.join(os.tmpdir(), 'agiva_updater_last.log');
+  if (skipExit) {
+    return {
+      success: true,
+      mode: isPortable ? 'portable' : 'setup',
+      newExePath: downloadedExePath,
+      targetDir: path.dirname(downloadedExePath)
+    };
+  }
 
-  const psLines = [
-    `$ErrorActionPreference = 'SilentlyContinue'`,
-    `$oldPid = ${pid}`,
-    `$newExe = '${escapePsSingleQuoted(newExePath)}'`,
-    `$targetExe = '${escapePsSingleQuoted(targetExe)}'`,
-    `$selfScript = '${escapePsSingleQuoted(ps1Path)}'`,
-    `$logPath = '${escapePsSingleQuoted(logPath)}'`,
-    ``,
-    `function Write-UpdaterLog([string]$msg) {`,
-    `  try {`,
-    `    $line = ("{0:o} {1}" -f (Get-Date), $msg)`,
-    `    [System.IO.File]::AppendAllText($logPath, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))`,
-    `  } catch {}`,
-    `}`,
-    ``,
-    `try { [System.IO.File]::WriteAllText($logPath, '', [System.Text.UTF8Encoding]::new($false)) } catch {}`,
-    `Write-UpdaterLog "START pid=$oldPid target=$targetExe"`,
-    ``,
-    `$deadline = (Get-Date).AddSeconds(30)`,
-    `while ((Get-Date) -lt $deadline) {`,
-    `  $proc = Get-Process -Id $oldPid -ErrorAction SilentlyContinue`,
-    `  if (-not $proc) { break }`,
-    `  Start-Sleep -Milliseconds 300`,
-    `}`,
-    `Write-UpdaterLog "WAIT_DONE pid=$oldPid"`,
-    ``,
-    `# Wait briefly for NSIS portable wrapper cleanup / lock release`,
-    `Start-Sleep -Milliseconds 1000`,
-    ``,
-    `$expectedLen = (Get-Item -LiteralPath $newExe -ErrorAction SilentlyContinue).Length`,
-    `$replaced = $false`,
-    `for ($i = 1; $i -le 40; $i++) {`,
-    `  try {`,
-    `    Copy-Item -LiteralPath $newExe -Destination $targetExe -Force -ErrorAction Stop`,
-    `    $actualLen = (Get-Item -LiteralPath $targetExe -ErrorAction Stop).Length`,
-    `    if ($expectedLen -gt 0 -and $actualLen -eq $expectedLen) {`,
-    `      $replaced = $true`,
-    `      Write-UpdaterLog "COPY_OK attempt=$i bytes=$actualLen"`,
-    `      break`,
-    `    }`,
-    `  } catch {`,
-    `    if ($i -eq 40) { Write-UpdaterLog "COPY_ERR $($_.Exception.Message)" }`,
-    `  }`,
-    `  Start-Sleep -Milliseconds 500`,
-    `}`,
-    ``,
-    `if (-not $replaced) {`,
-    `  try {`,
-    `    Move-Item -LiteralPath $newExe -Destination $targetExe -Force -ErrorAction Stop`,
-    `    $actualLen = (Get-Item -LiteralPath $targetExe -ErrorAction Stop).Length`,
-    `    if ($expectedLen -gt 0 -and $actualLen -eq $expectedLen) {`,
-    `      $replaced = $true`,
-    `      Write-UpdaterLog "MOVE_OK bytes=$actualLen"`,
-    `    }`,
-    `  } catch {`,
-    `    Write-UpdaterLog "MOVE_ERR $($_.Exception.Message)"`,
-    `  }`,
-    `}`,
-    ``,
-    `if ($replaced -and (Test-Path -LiteralPath $newExe)) {`,
-    `  Remove-Item -LiteralPath $newExe -Force -ErrorAction SilentlyContinue`,
-    `}`,
-    ``,
-    `if ($replaced) {`,
-    `  Start-Sleep -Milliseconds 500`,
-    `  $workDir = [System.IO.Path]::GetDirectoryName($targetExe)`,
-    `  for ($j = 1; $j -le 5; $j++) {`,
-    `    try {`,
-    `      $psi = New-Object System.Diagnostics.ProcessStartInfo`,
-    `      $psi.FileName = $targetExe`,
-    `      $psi.WorkingDirectory = $workDir`,
-    `      $psi.UseShellExecute = $true`,
-    `      [System.Diagnostics.Process]::Start($psi) | Out-Null`,
-    `      Write-UpdaterLog "LAUNCH_OK attempt=$j"`,
-    `      break`,
-    `    } catch {`,
-    `      Write-UpdaterLog "LAUNCH_RETRY=$j err=$($_.Exception.Message)"`,
-    `      Start-Sleep -Milliseconds 800`,
-    `    }`,
-    `  }`,
-    `} else {`,
-    `  Write-UpdaterLog "ABORT_RELAUNCH replaced=false"`,
-    `}`,
-    ``,
-    `if ($selfScript -and (Test-Path -LiteralPath $selfScript)) {`,
-    `  Remove-Item -LiteralPath $selfScript -Force -ErrorAction SilentlyContinue`,
-    `}`,
-    ``
-  ];
+  setTimeout(async () => {
+    try {
+      if (typeof onBeforeExit === 'function') {
+        await onBeforeExit();
+      }
+    } catch (e) {
+      console.error('[Updater] Pre-exit cleanup error:', e?.message || e);
+    }
 
-  // Windows PowerShell 5.1 parses UTF-8 with BOM + CRLF most reliably
-  fs.writeFileSync(ps1Path, '\uFEFF' + psLines.join('\r\n'), 'utf8');
+    try {
+      global.agivaElectronBridge?.releaseSingleInstanceLock?.();
+    } catch {}
 
-  const psExeCandidate = path.join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe'
-  );
-  const psExe = fs.existsSync(psExeCandidate) ? psExeCandidate : 'powershell.exe';
-  const argStr = `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${ps1Path}"`;
-  const launchScript = `Start-Process -WindowStyle Hidden -FilePath '${escapePsSingleQuoted(psExe)}' -ArgumentList '${escapePsSingleQuoted(argStr)}'`;
-  const encodedCmd = Buffer.from(launchScript, 'utf16le').toString('base64');
+    let openOk = false;
+    try {
+      if (global.agivaElectronBridge && typeof global.agivaElectronBridge.openPath === 'function') {
+        const res = await global.agivaElectronBridge.openPath(downloadedExePath);
+        openOk = Boolean(res?.ok);
+        if (!openOk) {
+          console.error('[Updater] shell.openPath failed:', res?.error || 'unknown');
+        }
+      } else {
+        const child = spawn(downloadedExePath, [], {
+          cwd: path.dirname(downloadedExePath),
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+        openOk = true;
+      }
+    } catch (err) {
+      console.error('[Updater] Failed to launch update binary:', err?.message || err);
+    }
 
-  // Spawning powershell.exe directly with detached:true exits silently before executing -File
-  // when stdio is ignored. Using a quick non-detached launcher with Start-Process -WindowStyle Hidden
-  // detaches an independent hidden updater process with zero console window popup.
-  const child = spawn(psExe, [
-    '-NoProfile',
-    '-NonInteractive',
-    '-WindowStyle', 'Hidden',
-    '-EncodedCommand', encodedCmd
-  ], {
-    detached: false,
-    stdio: 'ignore',
-    windowsHide: true
-  });
-  child.unref();
+    if (!openOk) {
+      try {
+        global.agivaElectronBridge?.showItemInFolder?.(downloadedExePath);
+      } catch {}
+      return;
+    }
 
-  if (!skipExit) {
-    let quitStarted = false;
-    const triggerQuit = () => {
-      if (quitStarted) return;
-      quitStarted = true;
+    setTimeout(() => {
       if (global.agivaElectronBridge && typeof global.agivaElectronBridge.quit === 'function') {
         global.agivaElectronBridge.quit();
       } else {
         process.exit(0);
       }
-    };
+    }, 250);
 
-    // Quit right after launcher spawns the independent updater (with 1.5s fallback + 3s hard-exit failsafe)
-    child.on('exit', () => setTimeout(triggerQuit, 200));
-    setTimeout(triggerQuit, 1500);
-    setTimeout(() => {
-      process.exit(0);
-    }, 3000);
-  }
+    const failsafe = setTimeout(() => process.exit(0), 2000);
+    if (typeof failsafe.unref === 'function') failsafe.unref();
+  }, 350);
 
   return {
     success: true,
-    mode: isPortable ? 'portable' : 'packaged',
-    targetExe,
-    scriptPath: ps1Path
+    mode: isPortable ? 'portable' : 'setup',
+    newExePath: downloadedExePath,
+    targetDir: path.dirname(downloadedExePath)
   };
 }
 
@@ -676,7 +623,7 @@ function assertValidWindowsExe(filePath) {
 /**
  * High-level download and apply update
  */
-async function downloadAndApplyUpdate(targetUrl, onProgress) {
+async function downloadAndApplyUpdate(targetUrl, onProgress, options = {}) {
   if (isDownloading) {
     throw new Error('Proses pengunduhan pembaruan sedang berlangsung!');
   }
@@ -690,17 +637,29 @@ async function downloadAndApplyUpdate(targetUrl, onProgress) {
   }
 
   isDownloading = true;
-  const tempDest = path.join(os.tmpdir(), `agiva_update_${Date.now()}.exe`);
+  let destPath = resolveUpdateDestination(targetUrl, {
+    remoteVersion: options?.remoteVersion || ''
+  });
+  const partPath = `${destPath}.${Date.now()}.download`;
 
   try {
-    await downloadFile(targetUrl, tempDest, onProgress);
-    assertValidWindowsExe(tempDest);
+    await downloadFile(targetUrl, partPath, onProgress);
+    assertValidWindowsExe(partPath);
+    try {
+      if (fs.existsSync(destPath)) {
+        fs.unlinkSync(destPath);
+      }
+    } catch {
+      const ext = path.extname(destPath);
+      const stem = path.basename(destPath, ext);
+      destPath = path.join(path.dirname(destPath), `${stem}-${Date.now()}${ext}`);
+    }
+    fs.renameSync(partPath, destPath);
     isDownloading = false;
-    const restartResult = performSelfRestart(tempDest);
-    return restartResult;
+    return launchDownloadedUpdate(destPath, options);
   } catch (err) {
     isDownloading = false;
-    try { fs.unlinkSync(tempDest); } catch {}
+    try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
     throw err;
   }
 }
@@ -708,7 +667,9 @@ async function downloadAndApplyUpdate(targetUrl, onProgress) {
 module.exports = {
   checkForUpdates,
   downloadAndApplyUpdate,
-  performSelfRestart,
+  launchDownloadedUpdate,
+  performSelfRestart: launchDownloadedUpdate,
+  resolveUpdateDestination,
   isAllowedDownloadUrl,
   getCurrentVersion: () => pkg.version,
   getRepoUrl: () => GITHUB_REPO_URL

@@ -25,15 +25,15 @@ class KeystrokeDriver {
   constructor() {
     this.psWorker = null;
     this.workerReady = false;
+    this._workerInitPromise = null;
+    this.disposed = false;
     this.mutexQueue = Promise.resolve();
     this.autoItPath = this._findAutoItBinary();
-    this._initPersistentWorker();
   }
 
   _findAutoItBinary() {
     const candidates = [
       path.join(__dirname, '../../bin/keystroke.exe'),
-      path.join(process.env.APPDATA || '', 'IndoFinity', 'keystroke.exe'),
       'C:\\Program Files (x86)\\AutoIt3\\AutoIt3.exe',
       'C:\\Program Files\\AutoIt3\\AutoIt3.exe'
     ];
@@ -44,17 +44,38 @@ class KeystrokeDriver {
   }
 
   /**
-   * Persistent PowerShell C# P/Invoke worker for sub-5ms Hardware ScanCode SendInput
+   * Lazy-initialized PowerShell C# P/Invoke worker for sub-5ms Hardware ScanCode SendInput.
+   * Only spawned on first actual keystroke/mouse macro execution (not on app startup).
    */
-  _initPersistentWorker() {
-    if (process.platform !== 'win32') return;
-    try {
-      this.psWorker = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true
-      });
+  _ensureWorkerReady(timeoutMs = 8000) {
+    if (process.platform !== 'win32' || this.disposed) return Promise.resolve(false);
+    if (this.psWorker && this.workerReady) return Promise.resolve(true);
+    if (this._workerInitPromise) return this._workerInitPromise;
 
-      const csharpInit = `
+    this._workerInitPromise = new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (!ok) {
+          this._workerInitPromise = null;
+        }
+        resolve(ok);
+      };
+
+      try {
+        const worker = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: true
+        });
+        this.psWorker = worker;
+
+        const csharpInit = `
 $code = @"
 using System;
 using System.Runtime.InteropServices;
@@ -167,21 +188,51 @@ Add-Type -TypeDefinition $code -Language CSharp
 Write-Output "AGIVA_INPUT_READY"
 `;
 
-      this.psWorker.stdout.on('data', (chunk) => {
-        if (chunk.toString().includes('AGIVA_INPUT_READY')) {
-          this.workerReady = true;
-          console.log('[KeystrokeDriver] Native Win32 SendInput (ScanCode) worker ready');
-        }
-      });
+        timer = setTimeout(() => finish(false), timeoutMs);
 
-      this.psWorker.on('exit', () => {
+        worker.stdout.on('data', (chunk) => {
+          if (chunk.toString().includes('AGIVA_INPUT_READY')) {
+            this.workerReady = true;
+            console.log('[KeystrokeDriver] Native Win32 SendInput (ScanCode) worker ready');
+            finish(true);
+          }
+        });
+
+        worker.on('error', () => {
+          this.workerReady = false;
+          if (this.psWorker === worker) this.psWorker = null;
+          this._workerInitPromise = null;
+          finish(false);
+        });
+
+        worker.on('exit', () => {
+          this.workerReady = false;
+          if (this.psWorker === worker) this.psWorker = null;
+          this._workerInitPromise = null;
+          finish(false);
+        });
+
+        worker.stdin.write(csharpInit + '\n');
+      } catch (e) {
+        console.error('[KeystrokeDriver] Failed to init Win32 worker:', e.message);
         this.workerReady = false;
-        setTimeout(() => this._initPersistentWorker(), 3000);
-      });
+        this.psWorker = null;
+        finish(false);
+      }
+    });
 
-      this.psWorker.stdin.write(csharpInit + '\n');
-    } catch (e) {
-      console.error('[KeystrokeDriver] Failed to init Win32 worker:', e.message);
+    return this._workerInitPromise;
+  }
+
+  shutdown() {
+    this.disposed = true;
+    this.workerReady = false;
+    this._workerInitPromise = null;
+    if (this.psWorker) {
+      const w = this.psWorker;
+      this.psWorker = null;
+      try { w.stdin?.end(); } catch {}
+      try { w.kill(); } catch {}
     }
   }
 
@@ -288,46 +339,70 @@ Write-Output "AGIVA_INPUT_READY"
   }
 
   async _execStepSendInput(step, targetProcess) {
-    if (!this.psWorker || !this.workerReady) {
-      return this._execStepAutoIt(step, targetProcess);
+    const ready = await this._ensureWorkerReady();
+    if (!ready || !this.psWorker || !this.psWorker.stdin || this.psWorker.stdin.destroyed) {
+      if (this.autoItPath) {
+        return this._execStepAutoIt(step, targetProcess, false);
+      }
+      return;
     }
 
     const lines = [];
     if (targetProcess) {
-      const safeProc = targetProcess.replace(/[^a-zA-Z0-9._ -]/g, '');
-      lines.push(`[AgivaWinInput]::FocusProcess("${safeProc}")`);
+      const safeProc = String(targetProcess).replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 80);
+      if (safeProc) {
+        lines.push(`[AgivaWinInput]::FocusProcess("${safeProc}")`);
+      }
     }
+
+    const safeMs = Math.min(30000, Math.max(25, parseInt(step.ms, 10) || 60));
 
     if (step.type === 'key') {
-      const vk = VK_MAP[step.key] || step.key.charCodeAt(0);
-      lines.push(`[AgivaWinInput]::KeyHold(${vk}, ${step.ms || 60})`);
+      const vk = Number(VK_MAP[step.key] || (step.key ? step.key.charCodeAt(0) : 0));
+      if (Number.isInteger(vk) && vk > 0 && vk <= 255) {
+        lines.push(`[AgivaWinInput]::KeyHold(${vk}, ${safeMs})`);
+      }
     } else if (step.type === 'combo') {
-      const vks = step.keys.map(k => VK_MAP[k] || k.charCodeAt(0));
-      vks.forEach(vk => lines.push(`[AgivaWinInput]::KeyDown(${vk})`));
-      lines.push(`Start-Sleep -Milliseconds ${step.ms || 80}`);
-      vks.slice().reverse().forEach(vk => lines.push(`[AgivaWinInput]::KeyUp(${vk})`));
+      const vks = (Array.isArray(step.keys) ? step.keys : [])
+        .map(k => Number(VK_MAP[k] || (k ? k.charCodeAt(0) : 0)))
+        .filter(vk => Number.isInteger(vk) && vk > 0 && vk <= 255);
+      if (vks.length > 0) {
+        const comboMs = Math.min(30000, Math.max(25, parseInt(step.ms, 10) || 80));
+        vks.forEach(vk => lines.push(`[AgivaWinInput]::KeyDown(${vk})`));
+        lines.push(`Start-Sleep -Milliseconds ${comboMs}`);
+        vks.slice().reverse().forEach(vk => lines.push(`[AgivaWinInput]::KeyUp(${vk})`));
+      }
     } else if (step.type === 'mouse') {
-      lines.push(`[AgivaWinInput]::MouseHold("${step.button}", ${step.ms || 60})`);
+      const safeBtn = ['LEFT', 'RIGHT', 'MIDDLE'].includes(step.button) ? step.button : 'LEFT';
+      lines.push(`[AgivaWinInput]::MouseHold("${safeBtn}", ${safeMs})`);
     } else if (step.type === 'scroll') {
-      lines.push(`[AgivaWinInput]::MouseScroll(${step.delta})`);
+      const safeDelta = Math.max(-12000, Math.min(12000, Math.trunc(Number(step.delta) || 0)));
+      lines.push(`[AgivaWinInput]::MouseScroll(${safeDelta})`);
     }
 
-    this.psWorker.stdin.write(lines.join('; ') + '\n');
-    await new Promise(r => setTimeout(r, (step.ms || 60) + 20));
+    if (lines.length === 0) return;
+    try {
+      this.psWorker.stdin.write(lines.join('; ') + '\n');
+    } catch {}
+    await new Promise(r => setTimeout(r, safeMs + 20));
   }
 
-  async _execStepAutoIt(step, targetProcess) {
+  async _execStepAutoIt(step, targetProcess, allowSendInputFallback = true) {
     if (this.autoItPath) {
       let au3Cmd = '';
+      const safeMs = Math.min(30000, Math.max(25, parseInt(step.ms, 10) || 60));
       if (step.type === 'key') {
-        const k = step.key.length === 1 ? step.key.toLowerCase() : step.key;
-        au3Cmd = `Opt("SendKeyDownDelay", ${step.ms || 60}) + Send("{${k}}")`;
+        const safeKey = String(step.key || '').replace(/[^a-zA-Z0-9_]/g, '');
+        if (safeKey) {
+          const k = safeKey.length === 1 ? safeKey.toLowerCase() : safeKey;
+          au3Cmd = `Opt("SendKeyDownDelay", ${safeMs}) + Send("{${k}}")`;
+        }
       } else if (step.type === 'mouse') {
         const btn = step.button === 'RIGHT' ? 'right' : step.button === 'MIDDLE' ? 'middle' : 'left';
-        au3Cmd = `Opt("MouseClickDownDelay", ${step.ms || 60}) + MouseClick("${btn}")`;
+        au3Cmd = `Opt("MouseClickDownDelay", ${safeMs}) + MouseClick("${btn}")`;
       } else if (step.type === 'scroll') {
         const dir = step.delta > 0 ? 'up' : 'down';
-        au3Cmd = `MouseWheel("${dir}", ${Math.max(1, Math.abs(Math.round(step.delta / 120)))})`;
+        au3Cmd = `MouseWheel("${dir}", ${Math.max(1, Math.min(100, Math.abs(Math.round(step.delta / 120))))})`;
       }
 
       if (au3Cmd) {
@@ -338,8 +413,8 @@ Write-Output "AGIVA_INPUT_READY"
       return;
     }
 
-    // Fallback if keystroke.exe is not installed: use SendInput worker
-    if (this.psWorker && this.workerReady) {
+    // Fallback if keystroke.exe is not installed: use lazy SendInput worker
+    if (allowSendInputFallback) {
       return this._execStepSendInput(step, targetProcess);
     }
   }

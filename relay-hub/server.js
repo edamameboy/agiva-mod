@@ -1,9 +1,20 @@
-// relay-hub/server.js — Agiva Multi-Creator Relay Hub (Standalone ZimaOS Custom App & Attachable Express/WS Module)
+// relay-hub/server.js — Agiva Multi-Creator Relay Hub (Standalone Server & Attachable Express/WS Module)
 'use strict';
 
 const http = require('http');
+const path = require('path');
 const crypto = require('crypto');
 const WebSocket = require('ws');
+
+function timingSafeEqualStr(a, b) {
+  const sA = String(a || '');
+  const sB = String(b || '');
+  if (!sA || !sB) return false;
+  const bufA = Buffer.from(sA, 'utf8');
+  const bufB = Buffer.from(sB, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function sanitizeSlug(raw) {
   return String(raw || '')
@@ -23,8 +34,25 @@ function sanitizeSlug(raw) {
  */
 function resolveSafeCreatorTarget(method, rawSubPath, rawSearch = '') {
   const m = String(method || 'GET').toUpperCase();
-  let p = String(rawSubPath || '/').trim();
+  const rawStr = String(rawSubPath || '/');
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(rawStr);
+  } catch {
+    return { allowed: false, targetPath: '/' };
+  }
+  if (
+    rawStr.includes('..') || rawStr.includes('\\') || rawStr.includes('\0') ||
+    decoded.includes('..') || decoded.includes('\\') || decoded.includes('\0')
+  ) {
+    return { allowed: false, targetPath: '/' };
+  }
+  let p = decoded.trim();
   if (!p.startsWith('/')) p = '/' + p;
+  p = path.posix.normalize(p);
+  if (!p.startsWith('/') || p.includes('..')) {
+    return { allowed: false, targetPath: '/' };
+  }
 
   if (m === 'OPTIONS') {
     return { allowed: true, targetPath: p + rawSearch, isOptions: true };
@@ -119,7 +147,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
         if (!msg || typeof msg !== 'object') return;
 
         if (msg.type === 'register') {
-          if (relaySecret && String(msg.secret || '') !== String(relaySecret)) {
+          if (relaySecret && !timingSafeEqualStr(msg.secret, relaySecret)) {
             ws.send(JSON.stringify({ type: 'registered', ok: false, error: 'Relay Secret tidak sesuai.' }));
             return;
           }
@@ -128,6 +156,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
             ws.send(JSON.stringify({ type: 'registered', ok: false, error: 'Creator ID / Username tidak valid.' }));
             return;
           }
+          const clientInstanceId = String(msg.clientInstanceId || '').trim().slice(0, 64);
 
           // If this socket was previously registered under a different slug, migrate viewers
           let existingViewers = new Set();
@@ -140,6 +169,16 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
 
           const prevForSlug = creators.get(slug);
           if (prevForSlug && prevForSlug.ws !== ws) {
+            const sameInstance = Boolean(clientInstanceId && prevForSlug.clientInstanceId && clientInstanceId === prevForSlug.clientInstanceId);
+            const isStale = (Date.now() - (prevForSlug.lastSeenAt || 0)) > 45000;
+            if (!relaySecret && prevForSlug.ws && prevForSlug.ws.readyState === WebSocket.OPEN && !sameInstance && !isStale) {
+              ws.send(JSON.stringify({
+                type: 'registered',
+                ok: false,
+                error: 'Slug creator sedang aktif digunakan oleh perangkat lain.'
+              }));
+              return;
+            }
             for (const v of prevForSlug.viewers) existingViewers.add(v);
             try {
               prevForSlug.ws.removeAllListeners();
@@ -152,6 +191,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
           currentEntry = {
             ws,
             creatorId: slug,
+            clientInstanceId,
             connectedAt: currentEntry?.connectedAt || Date.now(),
             lastSeenAt: Date.now(),
             appVersion: String(msg.appVersion || '1.7.10'),
@@ -279,7 +319,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Agiva-Pin'
+        'Access-Control-Allow-Headers': 'Content-Type, X-Agiva-Pin, X-Webhook-Secret, X-Agiva-Secret, X-Donation-Secret, Authorization'
       });
       return res.end();
     }
@@ -331,7 +371,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
       entry.pendingHttp.set(reqId, { res, timer });
 
       const forwardHeaders = {};
-      for (const k of ['content-type', 'accept', 'x-agiva-pin', 'user-agent', 'x-signature', 'saweria-callback-signature']) {
+      for (const k of ['content-type', 'accept', 'x-agiva-pin', 'user-agent', 'x-signature', 'saweria-callback-signature', 'x-webhook-secret', 'x-agiva-secret', 'x-donation-secret', 'x-saweria-token', 'authorization']) {
         if (req.headers[k]) forwardHeaders[k] = req.headers[k];
       }
 
@@ -355,16 +395,54 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
       }
     };
 
+    const MAX_RELAY_BODY_BYTES = 1 * 1024 * 1024;
     if (preParsedBodyBuf !== null) {
+      if (preParsedBodyBuf.length > MAX_RELAY_BODY_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (maksimal 1 MB).' }));
+      }
       dispatchProxy(preParsedBodyBuf);
     } else if (req.body && typeof req.body === 'object' && !(req.body instanceof Buffer)) {
       // Express json middleware already parsed req.body
       const buf = Object.keys(req.body).length > 0 ? Buffer.from(JSON.stringify(req.body), 'utf8') : Buffer.alloc(0);
+      if (buf.length > MAX_RELAY_BODY_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (maksimal 1 MB).' }));
+      }
       dispatchProxy(buf);
     } else {
+      const contentLen = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(contentLen) && contentLen > MAX_RELAY_BODY_BYTES) {
+        res.writeHead(413, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Connection': 'close'
+        });
+        return res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (maksimal 1 MB).' }));
+      }
       const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => dispatchProxy(Buffer.concat(chunks)));
+      let totalBytes = 0;
+      let aborted = false;
+      req.on('data', (c) => {
+        if (aborted) return;
+        totalBytes += c.length;
+        if (totalBytes > MAX_RELAY_BODY_BYTES) {
+          aborted = true;
+          chunks.length = 0;
+          if (!res.headersSent) {
+            res.writeHead(413, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Connection': 'close'
+            });
+            res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (maksimal 1 MB).' }));
+          }
+          setTimeout(() => { try { req.destroy(); } catch {} }, 100).unref();
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        if (!aborted) dispatchProxy(Buffer.concat(chunks));
+      });
     }
   }
 

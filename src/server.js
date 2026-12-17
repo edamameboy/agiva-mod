@@ -1,6 +1,7 @@
 // server.js — Main Agiva Universal Streamer Mod Bridge Server
 'use strict';
 
+const crypto = require('crypto');
 const path = require('path');
 const paths = require('./paths');
 const updater = require('./updater');
@@ -50,6 +51,7 @@ let roomStats = { viewers: 0, likes: 0, gifts: 0, followers: 0, shares: 0, repos
 let recentEvents = []; // circular buffer for dashboard
 let reconnectTimer = null;
 let manualDisconnect = false;
+let connectSeq = 0;
 
 // ─── Event Queue ──────────────────────────────────────────────────────────────
 const config = effectMap.getConfig();
@@ -72,15 +74,16 @@ modWss.on('connection', (ws) => {
     try {
       const msg = JSON.parse(raw.toString());
       if (msg.type === 'hello' && msg.gameId) {
-        ws.gameId = msg.gameId;
+        const normId = String(msg.gameId).trim().toLowerCase();
+        ws.gameId = String(msg.gameId).trim();
         for (const existing of modClients) {
-          if (existing !== ws && existing.gameId === msg.gameId) {
+          if (existing !== ws && String(existing.gameId || '').trim().toLowerCase() === normId) {
             console.log(`[ModWS] Evicting stale duplicate mod connection for ${msg.gameId}`);
             modClients.delete(existing);
             try { existing.terminate(); } catch { }
           }
         }
-        console.log(`[ModWS] Handshake from game mod: ${msg.gameId}`);
+        console.log(`[ModWS] Handshake from game mod: ${ws.gameId}`);
       } else if (msg.type === 'game_event') {
         if (msg.event === 'win') {
           widgetManager.controlCounter('win_add', Math.abs(Number(msg.delta) || 1));
@@ -112,8 +115,10 @@ function sendToMod(command) {
 
 httpBridgeDriver.configure({
   hasExternalClientFn: (gameId) => {
+    const norm = String(gameId || '').trim().toLowerCase();
+    if (!norm) return false;
     for (const c of modClients) {
-      if (c.readyState === WebSocket.OPEN && c.gameId === gameId) return true;
+      if (c.readyState === WebSocket.OPEN && String(c.gameId || '').trim().toLowerCase() === norm) return true;
     }
     return false;
   }
@@ -544,15 +549,22 @@ function enqueueGameEffect(effect, queuePayload = {}) {
   });
 }
 
-const recentGiftDedup = new Map(); // key -> timestamp
+const recentGiftDedup = new Map(); // exact packet key -> timestamp
 const pendingGiftStreaks = new Map(); // streakKey -> { data, ctx, timer, startedAt }
-const lateCoalDedup = new Map(); // user:giftId -> { ts, repeatCount, groupId }
-const shortGiftDedup = new Map(); // user:giftId:repeatCount:coins -> timestamp
+const processedStreaks = new Map(); // streakKey -> { processedCount, ended, lastTs, groupId, lastOrderId }
 const sessionSocialTriggered = new Set(); // "<eventType>:<userLower>" triggered 1x per live session
 let activeLiveSessionUser = '';
 const GIFT_COALESCE_MS = 5500;
-const LATE_COAL_WINDOW_MS = 12000;
-const SHORT_GIFT_DEDUP_MS = 2500;
+const STREAK_LEDGER_TTL_MS = 60000;
+const LATE_UNENDED_WINDOW_MS = 20000;
+const SHORT_DEDUP_MS = 2500;
+
+function clearPendingGiftStreaks() {
+  for (const entry of pendingGiftStreaks.values()) {
+    if (entry?.timer) clearTimeout(entry.timer);
+  }
+  pendingGiftStreaks.clear();
+}
 
 function isSocialAlreadyTriggered(eventType, user, isSimulated) {
   if (isSimulated) return false;
@@ -564,64 +576,91 @@ function isSocialAlreadyTriggered(eventType, user, isSimulated) {
   return false;
 }
 
-function recordGiftProcessed(user, giftId, hasGroupId, groupId, repeatCount, coins) {
-  const now = Date.now();
-  const u = String(user || '').trim().toLowerCase();
-  lateCoalDedup.set(`${u}:${giftId}`, { ts: now, repeatCount, groupId: hasGroupId ? groupId : '' });
-  shortGiftDedup.set(`${u}:${giftId}:${repeatCount}:${coins}`, now);
-}
-
-function isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue) {
+function applyGiftDeltaAndDispatch(data, ctx, { hasGroupId = false, groupId = '', isRepeatEndTrue = false, markEnded = false } = {}) {
   const now = Date.now();
   if (recentGiftDedup.size > 400) {
     for (const [k, ts] of recentGiftDedup) {
-      if (now - ts > 30000) recentGiftDedup.delete(k);
+      if (now - ts > STREAK_LEDGER_TTL_MS) recentGiftDedup.delete(k);
     }
   }
-  if (lateCoalDedup.size > 200) {
-    for (const [k, entry] of lateCoalDedup) {
-      if (now - entry.ts > LATE_COAL_WINDOW_MS) lateCoalDedup.delete(k);
-    }
-  }
-  if (shortGiftDedup.size > 300) {
-    for (const [k, ts] of shortGiftDedup) {
-      if (now - ts > SHORT_GIFT_DEDUP_MS) shortGiftDedup.delete(k);
+  if (processedStreaks.size > 400) {
+    for (const [k, entry] of processedStreaks) {
+      if (now - entry.lastTs > STREAK_LEDGER_TTL_MS) processedStreaks.delete(k);
     }
   }
 
-  const u = String(user || '').trim().toLowerCase();
-  if (isRepeatEndTrue) {
-    const prevCoal = lateCoalDedup.get(`${u}:${data.giftId}`);
-    if (
-      prevCoal &&
-      now - prevCoal.ts < LATE_COAL_WINDOW_MS &&
-      repeatCount <= prevCoal.repeatCount &&
-      (!hasGroupId || !prevCoal.groupId || groupId === prevCoal.groupId)
+  const msgId = String(data.common?.msgId || data.msgId || data.common?.msg_id || '').trim();
+  const orderId = String(data.orderId || data.order_id || '').trim();
+  const exactKeys = [];
+  if (msgId && msgId !== '0') exactKeys.push(`msg:${msgId}`);
+  if (orderId && orderId !== '0') exactKeys.push(`ord:${orderId}`);
+
+  for (const k of exactKeys) {
+    const prevTs = recentGiftDedup.get(k);
+    if (prevTs && now - prevTs < STREAK_LEDGER_TTL_MS) {
+      console.log(`[Gift:Decision] DEDUP (packet ${k} user=${ctx.user} gift=${ctx.giftName})`);
+      return false;
+    }
+  }
+
+  const u = String(ctx.user || '').trim().toLowerCase();
+  const streakKey = hasGroupId ? `grp:${u}:${data.giftId}:${groupId}` : `nogrp:${u}:${data.giftId}`;
+  const prev = processedStreaks.get(streakKey);
+  let deltaRepeat = ctx.repeatCount;
+  let baseCount = 0;
+
+  if (prev && (now - prev.lastTs < STREAK_LEDGER_TTL_MS)) {
+    if (hasGroupId) {
+      baseCount = prev.processedCount;
+      if (ctx.repeatCount <= prev.processedCount) {
+        if (markEnded) {
+          prev.ended = true;
+          prev.lastTs = now;
+        }
+        console.log(`[Gift:Decision] DEDUP (grp ${streakKey} repeat=${ctx.repeatCount}<=${prev.processedCount})`);
+        return false;
+      }
+      deltaRepeat = ctx.repeatCount - prev.processedCount;
+    } else if (!prev.ended && (now - prev.lastTs < LATE_UNENDED_WINDOW_MS)) {
+      baseCount = prev.processedCount;
+      if (ctx.repeatCount <= prev.processedCount) {
+        if (markEnded) {
+          prev.ended = true;
+          prev.lastTs = now;
+        }
+        console.log(`[Gift:Decision] DEDUP (late nogrp ${streakKey} repeat=${ctx.repeatCount}<=${prev.processedCount})`);
+        return false;
+      }
+      deltaRepeat = ctx.repeatCount - prev.processedCount;
+    } else if (
+      prev.ended &&
+      (now - prev.lastTs < SHORT_DEDUP_MS) &&
+      ctx.repeatCount === prev.processedCount &&
+      (!orderId || !prev.lastOrderId || orderId === prev.lastOrderId)
     ) {
-      return true;
+      console.log(`[Gift:Decision] DEDUP (short nogrp ${streakKey} repeat=${ctx.repeatCount})`);
+      return false;
     }
   }
 
-  const shortKey = `${u}:${data.giftId}:${repeatCount}:${coins}`;
-  const prevShort = shortGiftDedup.get(shortKey);
-  if (prevShort && now - prevShort < SHORT_GIFT_DEDUP_MS) {
-    return true;
-  }
+  for (const k of exactKeys) recentGiftDedup.set(k, now);
 
-  const keys = [];
-  const msgId = data.common?.msgId || data.msgId || data.common?.msg_id;
-  if (msgId && String(msgId) !== '0') keys.push(`msg:${msgId}`);
-  const orderId = data.orderId || data.order_id;
-  if (orderId && String(orderId) !== '0') keys.push(`ord:${orderId}`);
-  if (hasGroupId && groupId) {
-    keys.push(`grp:${user}:${data.giftId}:${groupId}`);
-  }
-  for (const k of keys) {
-    const prev = recentGiftDedup.get(k);
-    if (prev && now - prev < 30000) return true;
-  }
-  for (const k of keys) recentGiftDedup.set(k, now);
-  return false;
+  const nextProcessedCount = Math.max(baseCount, ctx.repeatCount);
+  processedStreaks.set(streakKey, {
+    processedCount: nextProcessedCount,
+    ended: Boolean(markEnded || isRepeatEndTrue),
+    lastTs: now,
+    groupId: hasGroupId ? groupId : '',
+    lastOrderId: orderId && orderId !== '0' ? orderId : ''
+  });
+
+  const finalCtx = deltaRepeat === ctx.repeatCount
+    ? ctx
+    : { ...ctx, repeatCount: deltaRepeat, coins: ctx.unitCoins * deltaRepeat };
+
+  console.log(`[Gift:Decision] ${deltaRepeat !== ctx.repeatCount ? 'DELTA' : 'FIRE'} user=${ctx.user} gift=${ctx.giftName} repeat=${finalCtx.repeatCount} coins=${finalCtx.coins}`);
+  processGiftFinal(data, finalCtx);
+  return true;
 }
 
 function processGiftFinal(data, ctx) {
@@ -690,17 +729,29 @@ function processGiftFinal(data, ctx) {
 
   executeChainedActions(effect, vars);
 
+  const chainedActionObj = effect.chainActions?.actionId && actionEngine
+    ? actionEngine.data?.actions?.find(a => a.id === effect.chainActions.actionId)
+    : null;
+  const actionHandlesSameGameEffect = Boolean(
+    !effect.skipGameEffect &&
+    chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
+  );
+
   const times = effect.chainActions?.multiplyByRepeat ? Math.min(10, Math.max(1, repeatCount)) : 1;
   if (effect.skipGameEffect) {
     console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → [Multi-Action Only]`);
+  } else if (actionHandlesSameGameEffect) {
+    console.log(`[Gift:Decision] Skipping duplicate game_effect (${effect.id}) handled by chained action`);
   } else {
     console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → ${effect.id}${times > 1 ? ` (x${times})` : ''}`);
+    const perHitCoins = times > 1 ? unitCoins : coins;
+    const perHitRepeat = times > 1 ? 1 : repeatCount;
     for (let i = 0; i < times; i++) {
       enqueueGameEffect(effect, {
         user,
         source: 'gift',
         priority: coins >= 100 ? 'high' : 'normal',
-        data: { giftName, coins, giftId: data.giftId, repeatCount, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
+        data: { giftName, coins: perHitCoins, giftId: data.giftId, repeatCount: perHitRepeat, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
       });
     }
   }
@@ -734,7 +785,8 @@ function handleGift(data) {
   const rawGroupId = data.groupId || data.group_id;
   const hasGroupId = Boolean(rawGroupId && String(rawGroupId) !== '0');
   const groupId = hasGroupId ? String(rawGroupId) : '';
-  const streakKey = hasGroupId ? `grp:${user}:${data.giftId}:${groupId}` : `nogrp:${user}:${data.giftId}`;
+  const uLower = String(user || '').trim().toLowerCase();
+  const streakKey = hasGroupId ? `grp:${uLower}:${data.giftId}:${groupId}` : `nogrp:${uLower}:${data.giftId}`;
   const msgId = data.common?.msgId || data.msgId || data.common?.msg_id || '';
   const orderId = data.orderId || data.order_id || '';
 
@@ -745,25 +797,19 @@ function handleGift(data) {
   const ctx = { knownGift, unitCoins, repeatCount, coins, userMeta, user, giftName };
 
   // Branch 1: Simulated click or explicitly non-streakable gift (unless repeatEnd === false)
-  if (isSimulated || (isExplicitNonStreakable && !isRepeatEndFalse)) {
-    if (!isSimulated && isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue)) {
-      return;
-    }
-    if (!isSimulated) {
-      recordGiftProcessed(user, data.giftId, hasGroupId, groupId, repeatCount, coins);
-    }
+  if (isSimulated) {
     processGiftFinal(data, ctx);
+    return;
+  }
+  if (isExplicitNonStreakable && !isRepeatEndFalse) {
+    applyGiftDeltaAndDispatch(data, ctx, { hasGroupId, groupId, isRepeatEndTrue, markEnded: true });
     return;
   }
 
   // Branch 2: Explicitly streakable gift (giftType === 1 or combo === true) -> wait for repeatEnd: true/1
   if (isStreakable) {
     if (!isRepeatEndTrue) return;
-    if (isDuplicateGiftEvent(data, user, hasGroupId, groupId, repeatCount, coins, isRepeatEndTrue)) {
-      return;
-    }
-    recordGiftProcessed(user, data.giftId, hasGroupId, groupId, repeatCount, coins);
-    processGiftFinal(data, ctx);
+    applyGiftDeltaAndDispatch(data, ctx, { hasGroupId, groupId, isRepeatEndTrue: true, markEnded: true });
     return;
   }
 
@@ -776,11 +822,7 @@ function handleGift(data) {
     }
     const finalData = existing && existing.ctx.repeatCount > repeatCount ? existing.data : data;
     const finalCtx = existing && existing.ctx.repeatCount > repeatCount ? existing.ctx : ctx;
-    if (isDuplicateGiftEvent(finalData, user, hasGroupId, groupId, finalCtx.repeatCount, finalCtx.coins, true)) {
-      return;
-    }
-    recordGiftProcessed(user, finalData.giftId, hasGroupId, groupId, finalCtx.repeatCount, finalCtx.coins);
-    processGiftFinal(finalData, finalCtx);
+    applyGiftDeltaAndDispatch(finalData, finalCtx, { hasGroupId, groupId, isRepeatEndTrue: true, markEnded: true });
     return;
   }
 
@@ -794,24 +836,18 @@ function handleGift(data) {
         const entry = pendingGiftStreaks.get(streakKey);
         if (!entry) return;
         pendingGiftStreaks.delete(streakKey);
-        if (isDuplicateGiftEvent(entry.data, user, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins, false)) {
-          return;
-        }
-        recordGiftProcessed(user, entry.data.giftId, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins);
-        processGiftFinal(entry.data, entry.ctx);
+        applyGiftDeltaAndDispatch(entry.data, entry.ctx, { hasGroupId, groupId, isRepeatEndTrue: false, markEnded: false });
       }, GIFT_COALESCE_MS);
     }
     return;
   }
 
-  // Check if this identical packet already passed recently (e.g. duplicate repeatEnd:0 with same msgId/orderId/groupId)
+  // Pre-check exact duplicate packet before scheduling coalesce timer
   const preMsgKey = msgId && String(msgId) !== '0' ? `msg:${msgId}` : '';
   const preOrdKey = orderId && String(orderId) !== '0' ? `ord:${orderId}` : '';
-  const preGrpKey = hasGroupId ? `grp:${user}:${data.giftId}:${groupId}` : '';
   const now = Date.now();
-  if ((preMsgKey && recentGiftDedup.get(preMsgKey) && now - recentGiftDedup.get(preMsgKey) < 30000) ||
-      (preOrdKey && recentGiftDedup.get(preOrdKey) && now - recentGiftDedup.get(preOrdKey) < 30000) ||
-      (preGrpKey && recentGiftDedup.get(preGrpKey) && now - recentGiftDedup.get(preGrpKey) < 30000)) {
+  if ((preMsgKey && recentGiftDedup.get(preMsgKey) && now - recentGiftDedup.get(preMsgKey) < STREAK_LEDGER_TTL_MS) ||
+      (preOrdKey && recentGiftDedup.get(preOrdKey) && now - recentGiftDedup.get(preOrdKey) < STREAK_LEDGER_TTL_MS)) {
     return;
   }
 
@@ -819,11 +855,7 @@ function handleGift(data) {
     const entry = pendingGiftStreaks.get(streakKey);
     if (!entry) return;
     pendingGiftStreaks.delete(streakKey);
-    if (isDuplicateGiftEvent(entry.data, user, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins, false)) {
-      return;
-    }
-    recordGiftProcessed(user, entry.data.giftId, hasGroupId, groupId, entry.ctx.repeatCount, entry.ctx.coins);
-    processGiftFinal(entry.data, entry.ctx);
+    applyGiftDeltaAndDispatch(entry.data, entry.ctx, { hasGroupId, groupId, isRepeatEndTrue: false, markEnded: false });
   }, GIFT_COALESCE_MS);
   pendingGiftStreaks.set(streakKey, { data, ctx, timer, startedAt: now });
 }
@@ -1194,15 +1226,12 @@ function handleRoomUser(data) {
   }
 }
 
-// ─── TikTok Connection (Preserving Eulerstream 100% + Hybrid Connector) ───────
-async function connectTikTok(username, requestedMode) {
-  if (isConnecting && currentUsername === username) {
-    console.log(`[TikTok] Already connecting to @${username}, skipping duplicate call.`);
-    return { roomId: currentRoomId || username, provider: activeConnectionProvider };
+function teardownTikTokConnection() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
   }
-  manualDisconnect = false;
-  isConnecting = true;
-  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  clearPendingGiftStreaks();
   if (tiktokConnection) {
     try {
       tiktokConnection.removeAllListeners?.();
@@ -1213,6 +1242,18 @@ async function connectTikTok(username, requestedMode) {
     } catch {}
     tiktokConnection = null;
   }
+}
+
+// ─── TikTok Connection (Preserving Eulerstream 100% + Hybrid Connector) ───────
+async function connectTikTok(username, requestedMode) {
+  if (isConnecting && currentUsername === username) {
+    console.log(`[TikTok] Already connecting to @${username}, skipping duplicate call.`);
+    return { roomId: currentRoomId || username, provider: activeConnectionProvider };
+  }
+  manualDisconnect = false;
+  isConnecting = true;
+  connectSeq++;
+  teardownTikTokConnection();
   isConnected = false;
   currentUsername = username;
   const cleanLiveUser = String(username || '').trim().toLowerCase();
@@ -1365,6 +1406,9 @@ async function connectTikTok(username, requestedMode) {
 }
 
 async function connectTikTokConnector(username) {
+  const mySeq = ++connectSeq;
+  isConnecting = true;
+  teardownTikTokConnection();
   try {
     const { TikTokLiveConnection } = require('tiktok-live-connector');
     // Note: enableExtendedGiftInfo MUST be false in v2.4.4 because v2.4.4 attempts URL signing via Eulerstream Business Plan
@@ -1385,7 +1429,11 @@ async function connectTikTokConnector(username) {
     });
 
     const state = await conn.connect();
-    if (tiktokConnection !== conn) return { roomId: state?.roomId || username, provider: 'connector' };
+    if (mySeq !== connectSeq || tiktokConnection !== conn) {
+      try { conn.removeAllListeners?.(); } catch {}
+      try { conn.disconnect?.(); } catch {}
+      return { roomId: state?.roomId || username, provider: 'connector' };
+    }
     isConnecting = false;
     isConnected = true;
     if (state?.roomId) currentRoomId = String(state.roomId);
@@ -1419,6 +1467,7 @@ async function connectTikTokConnector(username) {
       isConnected = false;
       activeLiveSessionUser = '';
       sessionSocialTriggered.clear();
+      clearPendingGiftStreaks();
       emitLiveStatus('streamEnd', currentUsername);
       currentUsername = '';
       broadcastDash({ type: 'state', isConnected: false, currentUsername: '', roomStats });
@@ -1445,19 +1494,10 @@ async function connectTikTokConnector(username) {
 function disconnectTikTok() {
   manualDisconnect = true;
   isConnecting = false;
+  connectSeq++;
   activeLiveSessionUser = '';
   sessionSocialTriggered.clear();
-  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-  if (tiktokConnection) {
-    try {
-      tiktokConnection.removeAllListeners?.();
-      tiktokConnection.on?.('error', () => {});
-      if (typeof tiktokConnection.disconnect === 'function') tiktokConnection.disconnect();
-      else if (tiktokConnection.readyState === WebSocket.OPEN && typeof tiktokConnection.close === 'function') tiktokConnection.close();
-      else if (typeof tiktokConnection.terminate === 'function') tiktokConnection.terminate();
-    } catch {}
-    tiktokConnection = null;
-  }
+  teardownTikTokConnection();
   isConnected = false;
   activeConnectionProvider = 'none';
   sendToMod({ type: 'auth', username: '' });
@@ -1484,8 +1524,137 @@ function saveEnvVar(key, value) {
 }
 
 // ─── Express Middleware & Public Tunnel Security Guard ────────────────────────
-app.use(cors());
+function isPublicCorsPath(rawPath) {
+  const p = String(rawPath || '/');
+  return (
+    p === '/health' ||
+    p === '/api/relay/status' ||
+    p.startsWith('/c/') ||
+    p === '/overlay' || p.startsWith('/overlay/') ||
+    p === '/remote' || p.startsWith('/remote/') ||
+    p.startsWith('/sounds/') ||
+    p.startsWith('/media/') ||
+    p.startsWith('/api/tts/audio/') ||
+    p === '/api/widgets' ||
+    p === '/api/spotify' ||
+    p === '/api/gifts' ||
+    p.startsWith('/api/webhook/donation/') ||
+    p === '/api/remote/auth' ||
+    p === '/api/remote/deck' ||
+    p === '/api/remote/action' ||
+    p === '/api/spotify/skip'
+  );
+}
+
+function isAllowedCorsOrigin(origin) {
+  if (!origin) return true;
+  if (origin === 'null') return false;
+  try {
+    const parsed = new URL(String(origin));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local') ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)
+    ) {
+      return true;
+    }
+    const configuredDomain = voicemodDriver?.lanRemote?.publicDomain;
+    if (configuredDomain && parsed.origin === configuredDomain) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+app.use(cors((req, callback) => {
+  const origin = req.headers.origin;
+  if (!origin || isPublicCorsPath(req.path) || isAllowedCorsOrigin(origin)) {
+    return callback(null, { origin: true });
+  }
+  return callback(null, { origin: false });
+}));
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const m = (req.method || 'GET').toUpperCase();
+  if (origin && !['GET', 'HEAD', 'OPTIONS'].includes(m) && !isPublicCorsPath(req.path) && !isAllowedCorsOrigin(origin)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Forbidden: Cross-origin write request tidak diizinkan untuk Admin API.'
+    });
+  }
+  return next();
+});
+
 app.use(express.json({ limit: '15mb' }));
+
+function timingSafeEqualStr(a, b) {
+  const sA = String(a || '');
+  const sB = String(b || '');
+  if (!sA || !sB) return false;
+  const bufA = Buffer.from(sA, 'utf8');
+  const bufB = Buffer.from(sB, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function getClientIp(req) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  const xff = req.headers['x-forwarded-for'];
+  const raw = cfIp || (xff ? String(xff).split(',')[0] : '') || req.ip || req.socket?.remoteAddress || 'unknown';
+  return String(raw).trim().toLowerCase() || 'unknown';
+}
+
+const PIN_RATE_WINDOW_MS = 60 * 1000;
+const PIN_MAX_FAILURES = 5;
+const pinAuthFailures = new Map();
+
+function checkPinRateLimit(req) {
+  const now = Date.now();
+  if (pinAuthFailures.size > 2000) {
+    for (const [k, v] of pinAuthFailures.entries()) {
+      if (now >= v.resetAt) pinAuthFailures.delete(k);
+    }
+  }
+  const ip = getClientIp(req);
+  const entry = pinAuthFailures.get(ip);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+  if (now >= entry.resetAt) {
+    pinAuthFailures.delete(ip);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (entry.count >= PIN_MAX_FAILURES) {
+    return {
+      blocked: true,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000))
+    };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordPinFailure(req) {
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const entry = pinAuthFailures.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    pinAuthFailures.set(ip, { count: 1, resetAt: now + PIN_RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearPinFailures(req) {
+  pinAuthFailures.delete(getClientIp(req));
+}
 
 function isPublicTunnelRequest(req) {
   if (req.headers['cf-connecting-ip'] || req.headers['cf-ray'] || req.headers['cf-visitor']) {
@@ -1513,9 +1682,9 @@ app.use((req, res, next) => {
   if (!isTunnel || !guardActive) return next();
 
   const pin = req.headers['x-agiva-pin'] || req.query?.pin || '';
-  const hasValidPin = Boolean(pin && voicemodDriver.verifyPin(pin));
+  const pinRate = checkPinRateLimit(req);
+  const hasValidPin = Boolean(!pinRate.blocked && pin && voicemodDriver.verifyPin(pin));
   req.hasValidTunnelPin = hasValidPin;
-  if (hasValidPin) return next();
 
   const p = req.path || '/';
   const m = (req.method || 'GET').toUpperCase();
@@ -1607,7 +1776,7 @@ if (paths.BUNDLED_MEDIA_DIR !== paths.MEDIA_DIR) {
 // Status
 app.get('/api/status', (req, res) => {
   const cfg = effectMap.getConfig();
-  if (req.isPublicTunnel && !req.hasValidTunnelPin) {
+  if (req.isPublicTunnel) {
     return res.json({
       isConnected,
       connectionMode,
@@ -1815,7 +1984,7 @@ app.post('/api/gifts/update', async (req, res) => {
 // Get full config (sanitized when accessed via public tunnel)
 app.get('/api/config', (req, res) => {
   const cfg = effectMap.getConfig();
-  if (req.isPublicTunnel && !req.hasValidTunnelPin) {
+  if (req.isPublicTunnel) {
     const activeGame = effectMap.getActiveGameConfig();
     const activeGameEffects = {};
     for (const [id, ef] of Object.entries(activeGame?.effects || {})) {
@@ -2186,30 +2355,75 @@ app.post('/api/simulate', (req, res) => {
 
 // ─── External Donation Platform Webhooks (Saweria, Sociabuzz, Trakteer, BagiBagi) ──
 app.post('/api/webhook/donation/:platform?', (req, res) => {
-  const platform = req.params.platform || req.body.platform || 'saweria';
-  const body = req.body || {};
-  const user = body.donator_name || body.supporter_name || body.supporter || body.name || body.user || 'Anonim';
-  const amount = Number(body.amount_raw || body.amount || body.price || body.nominal || 0);
-  const message = body.message || body.supporter_message || body.comment || '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const platform = String(req.params.platform || body.platform || 'saweria')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '') || 'saweria';
+
+  const configuredSecret = String(
+    process.env.DONATION_WEBHOOK_SECRET ||
+    donationSocketProvider?.config?.webhookSecret ||
+    donationSocketProvider?.config?.platforms?.[platform]?.webhookSecret ||
+    ''
+  ).trim();
+  if (configuredSecret) {
+    const authHeader = String(req.headers['authorization'] || '').trim();
+    const bearerToken = /^Bearer\s+(.+)$/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+    const providedSecret = String(
+      req.headers['x-webhook-secret'] ||
+      req.headers['x-agiva-secret'] ||
+      req.headers['x-donation-secret'] ||
+      req.headers['x-saweria-token'] ||
+      bearerToken ||
+      req.query?.secret ||
+      req.query?.token ||
+      body.secret ||
+      ''
+    ).trim();
+    if (!timingSafeEqualStr(providedSecret, configuredSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized: Donation webhook secret tidak valid.' });
+    }
+  }
+
+  const rawAmount = body.amount_raw ?? body.amount ?? body.price ?? body.nominal;
+  const amount = Number(rawAmount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) {
+    return res.status(400).json({ ok: false, error: 'Invalid donation amount (harus angka positif).' });
+  }
+
+  const rawUser = body.donator_name || body.supporter_name || body.supporter || body.name || body.user || 'Anonim';
+  const user = String(rawUser).trim().slice(0, 80) || 'Anonim';
+  const rawMsg = body.message || body.supporter_message || body.comment || '';
+  const message = String(rawMsg).trim().slice(0, 500);
 
   handleDonation({ user, amount, platform, message });
   res.json({ success: true, platform, user, amount });
 });
 
-// Local Interaksi REST API (IndoFinity/StreamDeck compatible trigger)
+// Local Interaksi REST API (StreamDeck / external compatible trigger)
 app.post('/api/v1/interaksi', (req, res) => {
-  const { effectId, user = 'LocalAPI' } = req.body;
-  if (!effectId) return res.status(400).json({ error: 'effectId required' });
-  const effect = effectMap._resolveEffect(effectId);
+  const { effectId, user = 'LocalAPI' } = req.body || {};
+  if (!effectId || typeof effectId !== 'string') {
+    return res.status(400).json({ ok: false, error: 'effectId required' });
+  }
+  const cleanId = effectId.trim();
+  if (!cleanId) {
+    return res.status(400).json({ ok: false, error: 'effectId required' });
+  }
+  const effect = effectMap._resolveEffect(cleanId);
+  if (!effect) {
+    return res.status(404).json({ ok: false, error: `Effect '${cleanId}' tidak ditemukan` });
+  }
   queue.enqueue({
-    effectId: effect.id || effectId,
-    label: effect.label || effectId,
+    effectId: effect.id || cleanId,
+    label: effect.label || cleanId,
     duration: effect.duration || 0,
     lane: effect.driver || 'ws-mod',
     user,
     source: 'local_api'
   });
-  res.json({ success: true, effectId });
+  res.json({ success: true, effectId: effect.id || cleanId });
 });
 
 // Get recent events
@@ -2942,13 +3156,30 @@ app.get('/api/update/check', async (req, res) => {
   }
 });
 
+function prepareForUpdateExit() {
+  flushPendingStores();
+  try { keystrokeDriver?.shutdown?.(); } catch {}
+  try { modWss?.close?.(); } catch {}
+  try { dashWss?.close?.(); } catch {}
+  try { httpServer?.close?.(); } catch {}
+  try { compatBridge?.stop?.(); } catch {}
+}
+
+process.on('exit', () => {
+  try { keystrokeDriver?.shutdown?.(); } catch {}
+});
+
 // Trigger In-App Download and Auto-Update
 app.post('/api/update/apply', async (req, res) => {
-  let { downloadUrl } = req.body || {};
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
+  let { downloadUrl, latestVersion = '' } = req.body || {};
   if (!downloadUrl) {
     try {
       const info = await updater.checkForUpdates({ force: true });
-      downloadUrl = info.portableDownloadUrl || info.setupDownloadUrl || info.assets?.[0]?.downloadUrl || '';
+      latestVersion = latestVersion || info.latestVersion || '';
+      downloadUrl = isPortable
+        ? (info.portableDownloadUrl || info.setupDownloadUrl || info.assets?.[0]?.downloadUrl || '')
+        : (info.setupDownloadUrl || info.portableDownloadUrl || info.assets?.[0]?.downloadUrl || '');
     } catch {}
   }
 
@@ -2983,11 +3214,16 @@ app.post('/api/update/apply', async (req, res) => {
         ...progress,
         status: `Mengunduh (${progress.percent}%)...`
       });
+    }, {
+      onBeforeExit: prepareForUpdateExit,
+      remoteVersion: String(latestVersion || '')
     });
 
     broadcastDash({
       type: 'update_ready',
-      message: 'Unduhan selesai! Menyiapkan aplikasi dan me-restart...',
+      message: isPortable
+        ? 'Unduhan selesai! Membuka Agiva Mod versi terbaru...'
+        : 'Unduhan selesai! Menjalankan installer pembaruan...',
       ...result
     });
   } catch (err) {
@@ -3087,7 +3323,10 @@ app.post('/api/spotify/request', async (req, res) => {
   res.json({ success: true, ...result, state: spotifyDriver.getState() });
 });
 
-app.post('/api/spotify/skip', (req, res) => {
+app.post('/api/spotify/skip', (req, res, next) => {
+  if (req.isPublicTunnel) return requireRemotePin(req, res, next);
+  return next();
+}, (req, res) => {
   const result = spotifyDriver.skipTrack(req.body?.user || 'Streamer');
   res.json({ success: true, ...result, state: spotifyDriver.getState() });
 });
@@ -3292,21 +3531,43 @@ app.put('/api/remote/config', (req, res) => {
 });
 
 app.post('/api/remote/auth', (req, res) => {
+  const rate = checkPinRateLimit(req);
+  if (rate.blocked) {
+    res.setHeader('Retry-After', String(rate.retryAfterSec));
+    return res.status(429).json({
+      ok: false,
+      error: 'Terlalu banyak percobaan PIN salah. Coba lagi nanti.',
+      retryAfterSec: rate.retryAfterSec
+    });
+  }
   const pin = req.body?.pin || req.headers['x-agiva-pin'] || '';
   if (!voicemodDriver.lanRemote.enabled) {
     return res.status(403).json({ ok: false, error: 'Mobile LAN Remote sedang dinonaktifkan di Dashboard.' });
   }
   if (!voicemodDriver.verifyPin(pin)) {
+    recordPinFailure(req);
     return res.status(401).json({ ok: false, error: 'PIN LAN Remote tidak sesuai.' });
   }
+  clearPinFailures(req);
   res.json({ ok: true });
 });
 
 function requireRemotePin(req, res, next) {
+  const rate = checkPinRateLimit(req);
+  if (rate.blocked) {
+    res.setHeader('Retry-After', String(rate.retryAfterSec));
+    return res.status(429).json({
+      ok: false,
+      error: 'Terlalu banyak percobaan PIN salah. Coba lagi nanti.',
+      retryAfterSec: rate.retryAfterSec
+    });
+  }
   const pin = req.headers['x-agiva-pin'] || req.query.pin || req.body?.pin || '';
   if (!voicemodDriver.verifyPin(pin)) {
+    recordPinFailure(req);
     return res.status(401).json({ ok: false, error: 'Unauthorized: PIN LAN Remote salah atau nonaktif.' });
   }
+  clearPinFailures(req);
   next();
 }
 
@@ -3345,11 +3606,31 @@ app.get('/api/backup/export', (req, res) => {
   try {
     if (fs.existsSync(gamesDir)) {
       for (const entry of fs.readdirSync(gamesDir, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-          const gFile = path.join(gamesDir, entry.name, 'game.json');
-          if (fs.existsSync(gFile)) {
-            try { gamesCustom[entry.name] = JSON.parse(fs.readFileSync(gFile, 'utf8')); } catch {}
+        if (!entry.isDirectory()) continue;
+        const gameDir = path.join(gamesDir, entry.name);
+        let manifest = null;
+        const manifestFile = path.join(gameDir, 'manifest.json');
+        const legacyFile = path.join(gameDir, 'game.json');
+        if (fs.existsSync(manifestFile)) {
+          try { manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')); } catch {}
+        } else if (fs.existsSync(legacyFile)) {
+          try { manifest = JSON.parse(fs.readFileSync(legacyFile, 'utf8')); } catch {}
+        }
+
+        const presets = {};
+        const presetsDir = path.join(gameDir, 'presets');
+        if (fs.existsSync(presetsDir)) {
+          for (const pFile of fs.readdirSync(presetsDir)) {
+            if (!pFile.endsWith('.json')) continue;
+            const pKey = path.basename(pFile, '.json');
+            try {
+              presets[pKey] = JSON.parse(fs.readFileSync(path.join(presetsDir, pFile), 'utf8'));
+            } catch {}
           }
+        }
+
+        if (manifest || Object.keys(presets).length > 0) {
+          gamesCustom[entry.name] = { manifest, presets };
         }
       }
     }
@@ -3389,14 +3670,31 @@ app.post('/api/backup/import', (req, res) => {
   try {
     if (bundle.gamesPresets && typeof bundle.gamesPresets === 'object') {
       const gamesDir = gameDetect.getGamesDir();
-      for (const [gameFolder, gameJson] of Object.entries(bundle.gamesPresets)) {
+      for (const [gameFolder, gameData] of Object.entries(bundle.gamesPresets)) {
         const safeFolder = String(gameFolder).replace(/[^a-zA-Z0-9_-]/g, '');
-        if (!safeFolder || !gameJson || typeof gameJson !== 'object') continue;
+        if (!safeFolder || !gameData || typeof gameData !== 'object') continue;
         const targetDir = path.join(gamesDir, safeFolder);
         if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'game.json'), JSON.stringify(gameJson, null, 2), 'utf8');
+
+        if ('manifest' in gameData || 'presets' in gameData) {
+          if (gameData.manifest && typeof gameData.manifest === 'object') {
+            fs.writeFileSync(path.join(targetDir, 'manifest.json'), JSON.stringify(gameData.manifest, null, 2), 'utf8');
+          }
+          if (gameData.presets && typeof gameData.presets === 'object') {
+            const presetsDir = path.join(targetDir, 'presets');
+            if (!fs.existsSync(presetsDir)) fs.mkdirSync(presetsDir, { recursive: true });
+            for (const [presetKey, presetObj] of Object.entries(gameData.presets)) {
+              const safePreset = String(presetKey).replace(/\.json$/i, '').replace(/[^a-zA-Z0-9_-]/g, '');
+              if (!safePreset || !presetObj || typeof presetObj !== 'object') continue;
+              fs.writeFileSync(path.join(presetsDir, `${safePreset}.json`), JSON.stringify(presetObj, null, 2), 'utf8');
+            }
+          }
+        } else {
+          fs.writeFileSync(path.join(targetDir, 'manifest.json'), JSON.stringify(gameData, null, 2), 'utf8');
+        }
       }
       gameDetect.scan();
+      effectMap._syncGamesFromRegistry();
     }
 
     if (bundle.effectsConfig && typeof bundle.effectsConfig === 'object') {
@@ -3405,9 +3703,12 @@ app.post('/api/backup/import', (req, res) => {
         ...bundle.effectsConfig
       };
       effectMap.save();
+      effectMap._syncGamesFromRegistry();
       if (effectMap.config.queueSettings) {
         queue.updateSettings(effectMap.config.queueSettings);
       }
+    } else if (bundle.gamesPresets && typeof bundle.gamesPresets === 'object') {
+      effectMap.reload();
     }
     if (bundle.actionsData && typeof bundle.actionsData === 'object') {
       actionEngine.importBundle(bundle.actionsData);

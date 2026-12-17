@@ -1,6 +1,7 @@
-// src/integrations/relayClientDriver.js — Outbound Multi-Creator Relay Client for ZimaOS Hub (widget.cornermoji.site)
+// src/integrations/relayClientDriver.js — Outbound Multi-Creator Relay Client (widget.cornermoji.site)
 'use strict';
 
+const crypto = require('crypto');
 const http = require('http');
 const WebSocket = require('ws');
 
@@ -33,6 +34,7 @@ class RelayClientDriver {
     this._reconnectTimer = null;
     this._pingTimer = null;
     this._manualStop = false;
+    this.instanceId = crypto.randomBytes(12).toString('hex');
   }
 
   resolveCreatorSlug() {
@@ -137,6 +139,7 @@ class RelayClientDriver {
         type: 'register',
         creatorId: slug,
         secret: cfg.relaySecret || '',
+        clientInstanceId: this.instanceId,
         appVersion: this.getAppVersion(),
         initialState: this.getInitialState()
       }));
@@ -293,7 +296,7 @@ class RelayClientDriver {
         const fullBuf = Buffer.concat(chunks);
         const outHeaders = {};
         for (const [k, v] of Object.entries(localRes.headers || {})) {
-          if (['content-type', 'cache-control', 'location', 'accept-ranges', 'content-range'].includes(k.toLowerCase())) {
+          if (['content-type', 'cache-control', 'location', 'accept-ranges', 'content-range', 'retry-after'].includes(k.toLowerCase())) {
             outHeaders[k] = v;
           }
         }
