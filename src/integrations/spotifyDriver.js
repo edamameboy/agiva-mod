@@ -225,7 +225,7 @@ class SpotifyDriver {
           path: parsed.pathname + parsed.search,
           method,
           headers: {
-            'User-Agent': 'agiva-mod/1.7.5',
+            'User-Agent': 'agiva-mod/1.7.11',
             'Accept': 'application/json',
             ...headers
           },

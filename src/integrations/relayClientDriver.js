@@ -21,7 +21,7 @@ class RelayClientDriver {
     this.getConfig = getConfigFn || (() => ({}));
     this.getLocalPort = getLocalPortFn || (() => 7030);
     this.getAutoUsername = getAutoUsernameFn || (() => '');
-    this.getAppVersion = getAppVersionFn || (() => '1.7.5');
+    this.getAppVersion = getAppVersionFn || (() => '1.7.11');
     this.getInitialState = getInitialStateFn || (() => ({}));
     this.onStateChange = onStateChangeFn || (() => {});
 
