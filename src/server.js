@@ -737,7 +737,7 @@ function processGiftFinal(data, ctx) {
     chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
   );
 
-  const times = effect.chainActions?.multiplyByRepeat ? Math.min(10, Math.max(1, repeatCount)) : 1;
+  const times = Math.min(10, Math.max(1, Number(repeatCount) || 1));
   if (effect.skipGameEffect) {
     console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → [Multi-Action Only]`);
   } else if (actionHandlesSameGameEffect) {

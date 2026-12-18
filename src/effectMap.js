@@ -352,7 +352,7 @@ class EffectMap {
     if (!effectId && !isNoGameEffect) return null;
     const activeGame = this.getActiveGameConfig();
     const chainActions = {
-      multiplyByRepeat: Boolean(triggerRule.multiplyByRepeat),
+      multiplyByRepeat: true,
       ttsTemplate: triggerRule.ttsTemplate || '',
       soundId: triggerRule.soundId || '',
       overlayScreen: Number(triggerRule.overlayScreen) || 0,

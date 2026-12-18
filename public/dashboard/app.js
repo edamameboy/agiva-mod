@@ -1378,7 +1378,7 @@ document.getElementById('btn-gg-modal-save')?.addEventListener('click', async ()
   toast(`Gift "${title}" berhasil disimpan ke Gallery Gift!`, 'success');
 });
 
-// 1. Specific Gift Table (9 columns matching index.html thead)
+// 1. Specific Gift Table (8 columns matching index.html thead)
 function renderGiftTable() {
   const tbody = document.getElementById('gift-rows');
   if (!tbody) return;
@@ -1392,7 +1392,6 @@ function renderGiftTable() {
       <td>${buildEffectSelect(tier.effectId, 'effectId')}</td>
       <td>${buildRoleCell(tier)}</td>
       <td>${buildChainCell(tier)}</td>
-      <td><label class="checkbox-label" style="margin:0"><input type="checkbox" data-field="multiplyByRepeat" ${tier.multiplyByRepeat ? 'checked' : ''}> xCombo</label></td>
       <td><label class="toggle-switch"><input type="checkbox" data-field="enabled" ${tier.enabled ? 'checked' : ''}><span class="toggle-slider"></span></label></td>
       <td><button type="button" class="btn-sm success" onclick="testRowEffect(this, 'gift')">▶ Test</button></td>
       <td><button type="button" class="btn-sm danger" onclick="deleteTier(${i})">✕</button></td>
@@ -1569,7 +1568,7 @@ window.deleteLikeRow = (i) => { collectAllConfiguratorTables(); config.eventMapp
 
 document.getElementById('btn-add-tier')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
-  config.giftMappings.push({ id: `tier_${Date.now()}`, label: 'New Gift Tier', giftId: 5655, effectId: getFirstEffectId(), enabled: true });
+  config.giftMappings.push({ id: `tier_${Date.now()}`, label: 'New Gift Tier', giftId: 5655, effectId: getFirstEffectId(), multiplyByRepeat: true, enabled: true });
   renderGiftTable();
 });
 document.getElementById('btn-add-cointier')?.addEventListener('click', () => {
@@ -1628,7 +1627,7 @@ function collectGiftTableData() {
     const effectSelect = tr.querySelector('.tier-effect-select');
     const allowedRole = tr.querySelector('select[data-field="allowedRole"]')?.value || 'everyone';
     const allowedUsers = tr.querySelector('input[data-field="allowedUsers"]')?.value.trim() || '';
-    const multiplyByRepeat = tr.querySelector('input[data-field="multiplyByRepeat"]')?.checked ?? false;
+    const multiplyByRepeat = true;
     const soundId = tr.querySelector('select[data-field="soundId"]')?.value || '';
     const actionId = tr.querySelector('select[data-field="actionId"]')?.value || '';
     const rawScreen = tr.querySelector('select[data-field="overlayScreen"]')?.value;
@@ -3709,7 +3708,6 @@ function renderStepFieldsHtml(step = {}) {
         <select class="form-input" data-sfield="effectId" style="flex:2; min-width:160px;">
           ${effOpts.map(o => `<option value="${esc(o.id)}" ${o.id === step.effectId ? 'selected' : ''}>${esc(o.label)} (${esc(o.id)})</option>`).join('')}
         </select>
-        <label class="checkbox-label" style="margin:0;"><input type="checkbox" data-sfield="multiplyByRepeat" ${step.multiplyByRepeat ? 'checked' : ''}> xCombo</label>
       `;
     case 'delay':
       return `<input type="number" class="form-input" data-sfield="ms" value="${Number(step.ms) || 500}" min="50" max="30000" placeholder="Durasi ms" style="max-width:140px;"> <span class="action-card-meta">ms</span>`;
@@ -3859,7 +3857,7 @@ document.getElementById('btn-action-save')?.addEventListener('click', async () =
     const get = (f) => row.querySelector(`[data-sfield="${f}"]`);
     switch (type) {
       case 'game_effect':
-        return { type, effectId: get('effectId')?.value || '', multiplyByRepeat: Boolean(get('multiplyByRepeat')?.checked) };
+        return { type, effectId: get('effectId')?.value || '', multiplyByRepeat: true };
       case 'delay':
         return { type, ms: Number(get('ms')?.value) || 500 };
       case 'sound':
