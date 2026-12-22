@@ -631,7 +631,10 @@ class WidgetManager {
       t.defaultSec = t.remainingSec;
     } else if (action === 'config' && value && typeof value === 'object') {
       if (value.title !== undefined) t.title = String(value.title);
-      if (value.defaultSec !== undefined) t.defaultSec = Math.max(0, Number(value.defaultSec));
+      if (value.defaultSec !== undefined) {
+        const n = Number(value.defaultSec);
+        if (Number.isFinite(n)) t.defaultSec = Math.max(0, n);
+      }
       if (value.boostEnabled !== undefined) t.boostEnabled = Boolean(value.boostEnabled);
       if (value.boostMultiplier !== undefined) t.boostMultiplier = Math.max(1, Number(value.boostMultiplier) || 2);
       if (value.randomBonusEnabled !== undefined) t.randomBonusEnabled = Boolean(value.randomBonusEnabled);
@@ -716,8 +719,14 @@ class WidgetManager {
     }
     const g = this.state.goals[goalType];
     if (updates.title !== undefined) g.title = String(updates.title);
-    if (updates.target !== undefined) g.target = Math.max(1, Number(updates.target));
-    if (updates.current !== undefined) g.current = Math.max(0, Number(updates.current));
+    if (updates.target !== undefined) {
+      const n = Number(updates.target);
+      if (Number.isFinite(n)) g.target = Math.max(1, n);
+    }
+    if (updates.current !== undefined) {
+      const n = Number(updates.current);
+      if (Number.isFinite(n)) g.current = Math.max(0, n);
+    }
     if (updates.autoScale !== undefined) g.autoScale = Boolean(updates.autoScale);
     if (updates.rewardEffectId !== undefined) g.rewardEffectId = String(updates.rewardEffectId);
     if (updates.countdownMinutes !== undefined) {

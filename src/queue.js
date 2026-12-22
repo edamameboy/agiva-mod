@@ -17,7 +17,8 @@ class EventQueue {
         queue: [],
         processing: false,
         lastProcessedAt: 0,
-        timer: null
+        timer: null,
+        generation: 0
       });
     }
     return this.lanes.get(key);
@@ -87,10 +88,12 @@ class EventQueue {
     if (lane.processing || lane.queue.length === 0) return;
 
     lane.processing = true;
+    const gen = lane.generation;
     const now = Date.now();
     const wait = Math.max(0, this.minDelay - (now - lane.lastProcessedAt));
     if (wait > 0) {
       lane.timer = setTimeout(() => {
+        if (lane.generation !== gen) return;
         lane.timer = null;
         lane.processing = false;
         this._processNext(laneKey);
@@ -106,9 +109,11 @@ class EventQueue {
     } catch (e) {
       console.error(`[Queue:${laneKey}] Error processing item:`, e.message);
     }
+    if (lane.generation !== gen) return;
 
     const duration = item?.duration || 0;
     lane.timer = setTimeout(() => {
+      if (lane.generation !== gen) return;
       lane.timer = null;
       lane.processing = false;
       this._processNext(laneKey);
@@ -117,6 +122,7 @@ class EventQueue {
 
   clear() {
     for (const lane of this.lanes.values()) {
+      lane.generation += 1;
       lane.queue = [];
       if (lane.timer) {
         clearTimeout(lane.timer);

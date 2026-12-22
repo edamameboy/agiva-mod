@@ -77,6 +77,7 @@ function resolveSafeCreatorTarget(method, rawSubPath, rawSearch = '') {
       p.startsWith('/remote/') ||
       p.startsWith('/sounds/') ||
       p.startsWith('/media/') ||
+      p === '/api/tts/stream' ||
       p.startsWith('/api/tts/audio/') ||
       p === '/api/widgets' ||
       p === '/api/spotify' ||

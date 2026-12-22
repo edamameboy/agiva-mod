@@ -212,16 +212,20 @@ class SessionStore {
   }
 
   exportCsv() {
+    const csvCell = (val) => {
+      let s = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const rows = [
       ['Timestamp', 'Type', 'Username', 'Item / Message', 'Coins', 'Amount (IDR)', 'Repeat Count']
     ];
     for (const h of this.data.giftHistory) {
-      const safeItem = String(h.item || '').replace(/"/g, '""');
       rows.push([
         h.time,
-        h.type,
-        h.user,
-        `"${safeItem}"`,
+        csvCell(h.type),
+        csvCell(h.user),
+        csvCell(h.item || ''),
         h.coins || 0,
         h.amountIdr || 0,
         h.repeatCount || 1

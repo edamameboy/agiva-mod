@@ -203,7 +203,7 @@ class EffectMap {
       const match = mappings.find(m => String(m.giftId) === String(giftId) && this.checkUserPermission(userMeta, m));
       if (match) {
         const chosenId = this._pickEffectId(match);
-        return this._resolveEffect(chosenId, match.params, match);
+        return this._resolveEffect(chosenId, match.params, { ...match, _matchedBy: 'gift' });
       }
     }
 
@@ -214,7 +214,7 @@ class EffectMap {
         .sort((a, b) => (b.minCoins || 0) - (a.minCoins || 0));
       if (enabledTiers.length > 0) {
         const chosenId = this._pickEffectId(enabledTiers[0]);
-        return this._resolveEffect(chosenId, enabledTiers[0].params, enabledTiers[0]);
+        return this._resolveEffect(chosenId, enabledTiers[0].params, { ...enabledTiers[0], _matchedBy: 'coin_tier' });
       }
     }
     return null;
@@ -351,8 +351,9 @@ class EffectMap {
     const isNoGameEffect = effectId === '__none__' || (!effectId && hasRuleMultiAction);
     if (!effectId && !isNoGameEffect) return null;
     const activeGame = this.getActiveGameConfig();
+    const matchedBy = triggerRule?._matchedBy || '';
     const chainActions = {
-      multiplyByRepeat: true,
+      multiplyByRepeat: matchedBy !== 'coin_tier',
       ttsTemplate: triggerRule.ttsTemplate || '',
       soundId: triggerRule.soundId || '',
       overlayScreen: Number(triggerRule.overlayScreen) || 0,
@@ -371,6 +372,7 @@ class EffectMap {
         effectId: '__none__',
         label: triggerRule.label || 'Multi-Action Only',
         skipGameEffect: true,
+        matchedBy,
         duration: 0,
         gameId: activeGame?.id || this.config.activeGameId || '',
         driver: 'none',
@@ -388,6 +390,7 @@ class EffectMap {
         ...eff,
         id: eff.id || effectId,
         effectId: eff.id || effectId,
+        matchedBy,
         gameId: activeGame.id || this.config.activeGameId,
         driver: eff.driver || activeGame.driver || 'ws-mod',
         inputMethod: eff.inputMethod || activeGame.inputMethod || 'sendinput',
@@ -406,6 +409,7 @@ class EffectMap {
           ...eff,
           id: eff.id || effectId,
           effectId: eff.id || effectId,
+          matchedBy,
           gameId: game.id || gameKey,
           driver: eff.driver || game.driver || 'ws-mod',
           inputMethod: eff.inputMethod || game.inputMethod || 'sendinput',
@@ -421,6 +425,7 @@ class EffectMap {
       id: effectId,
       effectId,
       label: effectId,
+      matchedBy,
       duration: 0,
       gameId: this.config.activeGameId || 'CarJunkyard',
       driver: activeGame?.driver || 'ws-mod',

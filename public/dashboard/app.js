@@ -1495,15 +1495,16 @@ function renderEventRows() {
   }
 
   const evList = config.socialEvents;
-  const options = ['follow', 'share', 'repost', 'member', 'like'];
+  const options = ['follow', 'share', 'repost', 'member', 'like', 'subscribe', 'emote', 'envelope'];
 
   let html = '<table class="config-table" style="width:100%"><thead><tr><th>Event Type</th><th>Effect (Game Aktif)</th><th>Enabled</th><th>Test</th><th></th></tr></thead><tbody>';
 
   evList.forEach((ev, i) => {
+    const rowOptions = ev.eventType && !options.includes(ev.eventType) ? [...options, ev.eventType] : options;
     html += `<tr>
       <td>
         <select class="tier-label-input" data-field="eventType">
-          ${options.map(o => `<option value="${o}" ${o === ev.eventType ? 'selected' : ''}>${o.toUpperCase()}</option>`).join('')}
+          ${rowOptions.map(o => `<option value="${esc(o)}" ${o === ev.eventType ? 'selected' : ''}>${esc(o.toUpperCase())}</option>`).join('')}
         </select>
       </td>
       <td>${buildEffectSelect(ev.effectId, 'effectId')}</td>

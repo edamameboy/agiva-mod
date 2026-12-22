@@ -656,6 +656,18 @@ class AudioTtsDriver {
     if (typeof opts.beforeSpeak === 'function' && opts.beforeSpeak() === false) {
       return false;
     }
+    if (this.userLastTtsAt.size >= 500) {
+      const expireMs = Math.max(cdMs, 60000);
+      for (const [k, ts] of this.userLastTtsAt.entries()) {
+        if (now - ts >= expireMs) this.userLastTtsAt.delete(k);
+      }
+      while (this.userLastTtsAt.size >= 1000) {
+        const oldestKey = this.userLastTtsAt.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.userLastTtsAt.delete(oldestKey);
+      }
+    }
+    this.userLastTtsAt.delete(uid);
     this.userLastTtsAt.set(uid, now);
 
     const spokenText = `${chatData.nickname || chatData.user || 'Penonton'} bilang: ${textToRead}`;

@@ -55,13 +55,22 @@ class RconHttpDriver {
   _sendServerTapHttp(host, port, key, command) {
     return new Promise((resolve, reject) => {
       const postData = `command=${encodeURIComponent(command)}`;
-      const isHttps = String(host).startsWith('https://');
-      const cleanHost = String(host).replace(/^https?:\/\//, '').split('/')[0];
+      const rawHost = String(host || '127.0.0.1').trim();
+      const hasProto = /^https?:\/\//i.test(rawHost);
+      let isHttps = /^https:\/\//i.test(rawHost);
+      let cleanHost = rawHost.replace(/^https?:\/\//i, '').split('/')[0].replace(/:\d+$/, '') || '127.0.0.1';
+      let targetPort = port;
+      try {
+        const parsed = new URL(hasProto ? rawHost : `http://${rawHost}`);
+        isHttps = parsed.protocol === 'https:';
+        cleanHost = parsed.hostname || cleanHost;
+        if (parsed.port) targetPort = Number(parsed.port) || port;
+      } catch {}
       const client = isHttps ? https : http;
 
       const req = client.request({
         hostname: cleanHost,
-        port: port,
+        port: targetPort,
         path: '/v1/server/exec',
         method: 'POST',
         timeout: 4000,

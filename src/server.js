@@ -50,6 +50,7 @@ let currentUsername = process.env.TIKTOK_USERNAME || '';
 let roomStats = { viewers: 0, likes: 0, gifts: 0, followers: 0, shares: 0, reposts: 0, subscribers: 0, donations: 0 };
 let recentEvents = []; // circular buffer for dashboard
 let reconnectTimer = null;
+let reconnectAttempt = 0;
 let manualDisconnect = false;
 let connectSeq = 0;
 
@@ -428,15 +429,17 @@ queue.setProcessor(async (item) => {
     gameId: resolved?.gameId || effectMap.getConfig().activeGameId
   });
 
-  // 5. Outgoing Webhook
+  // 5. Outgoing Webhook (non-blocking so slow webhook endpoints never stall the game effect lane)
   if (switches.webhook) {
-    await webhook.emit({
+    Promise.resolve(webhook.emit({
       type: 'effect',
       effectId: item.effectId,
       label: item.label || resolved?.label || item.effectId,
       user: item.user,
       source: item.source,
       gameId: resolved?.gameId
+    })).catch((err) => {
+      console.error('[Webhook] Async emit error:', err?.message || err);
     });
   }
 
@@ -702,7 +705,7 @@ function processGiftFinal(data, ctx) {
   if (actionEngine) {
     const matchedGiftActions = actionEngine.dispatchEvent('gift', vars, userMeta);
     if (matchedGiftActions === 0) {
-      actionEngine.dispatchEvent('coin_range', vars, userMeta);
+      actionEngine.dispatchEvent('coin_range', { ...vars, skipComboMultiply: true }, userMeta);
     }
   }
 
@@ -727,7 +730,8 @@ function processGiftFinal(data, ctx) {
     return;
   }
 
-  executeChainedActions(effect, vars);
+  const isCoinTierMatch = effect.matchedBy === 'coin_tier';
+  executeChainedActions(effect, isCoinTierMatch ? { ...vars, skipComboMultiply: true } : vars);
 
   const chainedActionObj = effect.chainActions?.actionId && actionEngine
     ? actionEngine.data?.actions?.find(a => a.id === effect.chainActions.actionId)
@@ -737,7 +741,7 @@ function processGiftFinal(data, ctx) {
     chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
   );
 
-  const times = Math.min(10, Math.max(1, Number(repeatCount) || 1));
+  const times = isCoinTierMatch ? 1 : Math.min(10, Math.max(1, Number(repeatCount) || 1));
   if (effect.skipGameEffect) {
     console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → [Multi-Action Only]`);
   } else if (actionHandlesSameGameEffect) {
@@ -966,7 +970,9 @@ function handleMember(data) {
   const effects = effectMap.resolveEvent('member', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'member', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'member', data: { avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 }
 
@@ -992,14 +998,18 @@ function handleLike(data) {
   const effects = effectMap.resolveLikes(count);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'like', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'like', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 
   // Resolve standard 'like' social event (triggers on every like batch)
   const socialEffects = effectMap.resolveEvent('like', userMeta);
   for (const effect of socialEffects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'like_event', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'like_event', data: { count, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 }
 
@@ -1027,7 +1037,7 @@ function handleChat(data) {
   // Economy Commands (!score, !transfer, !gamble, !spin, !get, !help)
   pointsManager.handleEconomyCommand(comment, userMeta, {
     spinWheelFn: (u) => widgetManager.spinWheel(u),
-    replyFn: (msg) => chatbotDriver.sendMessage(msg, vars, { tiktokConn: tiktokConnection })
+    replyFn: (msg) => chatbotDriver.sendMessage(msg, vars, { tiktokConn: tiktokConnection }).catch(() => {})
   });
 
   // Active Chatbot custom commands
@@ -1036,7 +1046,7 @@ function handleChat(data) {
   // Spotify & Standalone Song Request Commands (!play, !sr, !skip, !revoke, !song)
   spotifyDriver.handleChatCommand(comment, userMeta, {
     pointsManager,
-    replyFn: (msg) => chatbotDriver.sendMessage(msg, vars, { tiktokConn: tiktokConnection })
+    replyFn: (msg) => chatbotDriver.sendMessage(msg, vars, { tiktokConn: tiktokConnection }).catch(() => {})
   }).catch(() => {});
   streamerBotDriver.onStreamEvent('chat', { user, nickname: userMeta.nickname, comment });
 
@@ -1093,7 +1103,9 @@ function handleSubscribe(data) {
   const effects = effectMap.resolveEvent('subscribe', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'subscribe', priority: 'high', data: { subMonth, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'subscribe', priority: 'high', data: { subMonth, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 }
 
@@ -1113,7 +1125,9 @@ function handleEmote(data) {
   const effects = effectMap.resolveEvent('emote', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'emote', data: { emoteId, emoteUrl, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'emote', data: { emoteId, emoteUrl, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 }
 
@@ -1131,7 +1145,9 @@ function handleEnvelope(data) {
   const effects = effectMap.resolveEvent('envelope', userMeta);
   for (const effect of effects) {
     executeChainedActions(effect, vars);
-    enqueueGameEffect(effect, { user, source: 'envelope', data: { coins, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    if (!effect.skipGameEffect) {
+      enqueueGameEffect(effect, { user, source: 'envelope', data: { coins, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+    }
   }
 }
 
@@ -1244,6 +1260,36 @@ function teardownTikTokConnection() {
   }
 }
 
+function scheduleTikTokReconnect(username, targetProvider = 'eulerstream') {
+  if (manualDisconnect || !username || reconnectTimer) return;
+  const delayMs = Math.min(30000, 3000 * Math.pow(2, Math.min(reconnectAttempt, 4)));
+  reconnectAttempt += 1;
+  const mySeq = connectSeq;
+  console.log(`[TikTok] Scheduling reconnect #${reconnectAttempt} to @${username} (${targetProvider}) in ${Math.round(delayMs / 1000)}s...`);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (manualDisconnect || !currentUsername || currentUsername !== username || mySeq !== connectSeq) return;
+    const attemptPromise = targetProvider === 'connector'
+      ? connectTikTokConnector(username)
+      : connectTikTok(username);
+    Promise.resolve(attemptPromise).catch((e) => {
+      console.error(`[TikTok] Reconnect #${reconnectAttempt} failed:`, e?.message || e);
+      if (!manualDisconnect && currentUsername === username) {
+        scheduleTikTokReconnect(username, targetProvider);
+      }
+    });
+  }, delayMs);
+}
+
+function classifySocialAction(data = {}) {
+  const action = String(data?.action ?? '').trim();
+  const displayType = String(data?.common?.displayType || data?.displayType || '').toLowerCase();
+  if (action === '1' || displayType.includes('follow')) return 'follow';
+  if (displayType.includes('repost') || action === '4') return 'repost';
+  if (action === '3' || displayType.includes('share')) return 'share';
+  return 'unknown';
+}
+
 // ─── TikTok Connection (Preserving Eulerstream 100% + Hybrid Connector) ───────
 async function connectTikTok(username, requestedMode) {
   if (isConnecting && currentUsername === username) {
@@ -1296,6 +1342,7 @@ async function connectTikTok(username, requestedMode) {
     if (tiktokConnection !== wsInstance) return;
     isConnecting = false;
     isConnected = true;
+    reconnectAttempt = 0;
     console.log(`[TikTok] Connected to ${username} via Eulerstream WS`);
     broadcastDash({ type: 'state', isConnected, activeConnectionProvider, currentUsername, roomStats, roomId: currentRoomId || username });
     emitLiveStatus('connected', username);
@@ -1326,11 +1373,12 @@ async function connectTikTok(username, requestedMode) {
             handleLike({ ...msg.data, uniqueId: msg.data.user?.uniqueId, likeCount: likes });
           } else if (msg.type === 'WebcastSocialMessage' && msg.data) {
             hasEstablishedConnection = true;
-            if (String(msg.data.action) === '1') {
+            const socialKind = classifySocialAction(msg.data);
+            if (socialKind === 'follow') {
               handleFollow({ ...msg.data, uniqueId: msg.data.user?.uniqueId });
-            } else if (String(msg.data.action) === '3') {
+            } else if (socialKind === 'share') {
               handleShare({ ...msg.data, uniqueId: msg.data.user?.uniqueId });
-            } else {
+            } else if (socialKind === 'repost') {
               handleRepost({ ...msg.data, uniqueId: msg.data.user?.uniqueId });
             }
           } else if (msg.type === 'WebcastMemberMessage' && msg.data) {
@@ -1376,10 +1424,8 @@ async function connectTikTok(username, requestedMode) {
     if (!manualDisconnect && currentUsername) {
       if (hasEstablishedConnection) {
         emitLiveStatus('disconnected', currentUsername);
-        console.log(`[TikTok] Connection lost. Attempting to reconnect in 3 seconds...`);
-        reconnectTimer = setTimeout(() => {
-          connectTikTok(currentUsername).catch(e => console.error('[TikTok] Reconnect failed:', e.message));
-        }, 3000);
+        console.log(`[TikTok] Connection lost. Scheduling reconnect...`);
+        scheduleTikTokReconnect(currentUsername, 'eulerstream');
       } else if (roomReportedLive || code === 1011 || connectionMode === 'hybrid') {
         console.log(`[TikTok] Eulerstream cloud WS closed early (${code || '1011'}) while @${currentUsername} is live; switching to Direct Signed WebSocket (Eulerstream Sign API)...`);
         connectTikTokConnector(currentUsername).catch(e => {
@@ -1436,6 +1482,7 @@ async function connectTikTokConnector(username) {
     }
     isConnecting = false;
     isConnected = true;
+    reconnectAttempt = 0;
     if (state?.roomId) currentRoomId = String(state.roomId);
     console.log(`[TikTok] Connected to @${username} via Eulerstream Signed Direct WS (Room: ${state.roomId})`);
     broadcastDash({ type: 'state', isConnected, activeConnectionProvider, currentUsername: username, roomStats, roomId: state.roomId });
@@ -1446,11 +1493,10 @@ async function connectTikTokConnector(username) {
     conn.on('share', (data) => { if (tiktokConnection === conn) handleShare(data); });
     conn.on('social', (data) => {
       if (tiktokConnection !== conn) return;
-      const action = String(data.action ?? '');
-      const displayType = String(data.common?.displayType || data.displayType || '').toLowerCase();
-      if (action === '1' || displayType.includes('follow')) handleFollow(data);
-      else if (action === '3' || displayType.includes('share')) handleShare(data);
-      else handleRepost(data);
+      const socialKind = classifySocialAction(data);
+      if (socialKind === 'follow') handleFollow(data);
+      else if (socialKind === 'share') handleShare(data);
+      else if (socialKind === 'repost') handleRepost(data);
     });
     conn.on('member', (data) => { if (tiktokConnection === conn) handleMember(data); });
     conn.on('chat', (data) => { if (tiktokConnection === conn) handleChat(data); });
@@ -1465,6 +1511,7 @@ async function connectTikTokConnector(username) {
     conn.on('streamEnd', () => {
       if (tiktokConnection !== conn) return;
       isConnected = false;
+      reconnectAttempt = 0;
       activeLiveSessionUser = '';
       sessionSocialTriggered.clear();
       clearPendingGiftStreaks();
@@ -1477,10 +1524,8 @@ async function connectTikTokConnector(username) {
       isConnected = false;
       broadcastDash({ type: 'state', isConnected: false, currentUsername: manualDisconnect ? '' : currentUsername, roomStats });
       if (!manualDisconnect && currentUsername) {
-        console.log(`[TikTok] Direct WS disconnected. Reconnecting to @${currentUsername} in 3s...`);
-        reconnectTimer = setTimeout(() => {
-          connectTikTokConnector(currentUsername).catch(e => console.error('[TikTok] Reconnect failed:', e.message));
-        }, 3000);
+        console.log(`[TikTok] Direct WS disconnected. Scheduling reconnect to @${currentUsername}...`);
+        scheduleTikTokReconnect(currentUsername, 'connector');
       }
     });
 
@@ -1494,6 +1539,7 @@ async function connectTikTokConnector(username) {
 function disconnectTikTok() {
   manualDisconnect = true;
   isConnecting = false;
+  reconnectAttempt = 0;
   connectSeq++;
   activeLiveSessionUser = '';
   sessionSocialTriggered.clear();
@@ -1534,6 +1580,7 @@ function isPublicCorsPath(rawPath) {
     p === '/remote' || p.startsWith('/remote/') ||
     p.startsWith('/sounds/') ||
     p.startsWith('/media/') ||
+    p === '/api/tts/stream' ||
     p.startsWith('/api/tts/audio/') ||
     p === '/api/widgets' ||
     p === '/api/spotify' ||
@@ -1699,6 +1746,7 @@ app.use((req, res, next) => {
       p === '/remote' || p.startsWith('/remote/') ||
       p.startsWith('/sounds/') ||
       p.startsWith('/media/') ||
+      p === '/api/tts/stream' ||
       p.startsWith('/api/tts/audio/') ||
       p === '/api/widgets' ||
       p === '/api/spotify' ||

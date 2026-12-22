@@ -37,7 +37,7 @@ class WebhookEmitter {
 
     try {
       const axios = await getAxios();
-      await axios.post(this.url, payload, { headers, timeout: 5000 });
+      await axios.post(this.url, body, { headers, timeout: 5000 });
     } catch (e) {
       console.error('[Webhook] Failed to emit:', e.message);
     }

@@ -1371,22 +1371,22 @@ window.dockAction = async (kind) => {
   try {
     if (kind === 'toggle_all') {
       masterPausedState = !masterPausedState;
-      await fetch('/api/master-switches', {
+      await fetch(resolveOverlayUrl('/api/master-switches'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ all: !masterPausedState })
       });
       renderActiveWidget();
     } else if (kind === 'clear_queue') {
-      await fetch('/api/queue', { method: 'DELETE' });
+      await fetch(resolveOverlayUrl('/api/queue'), { method: 'DELETE' });
     } else if (kind === 'skip_tts') {
-      await fetch('/api/tts/skip', { method: 'POST' });
+      await fetch(resolveOverlayUrl('/api/tts/skip'), { method: 'POST' });
     } else if (kind === 'spin_wheel') {
-      await fetch('/api/widgets/wheel/spin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: 'OBS Dock' }) });
+      await fetch(resolveOverlayUrl('/api/widgets/wheel/spin'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: 'OBS Dock' }) });
     } else if (kind === 'points_drop') {
-      await fetch('/api/points/drop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start' }) });
+      await fetch(resolveOverlayUrl('/api/points/drop'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start' }) });
     } else if (kind === 'win_add') {
-      await fetch('/api/widgets/winlose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add_win' }) });
+      await fetch(resolveOverlayUrl('/api/widgets/winlose'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add_win' }) });
     }
   } catch {}
 };

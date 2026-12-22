@@ -341,10 +341,10 @@ class PointsManager {
       this.scheduleSave();
       return;
     }
-    this.likeAccumulator += c;
+    u.likeAccumulator = (u.likeAccumulator || 0) + c;
     let batches = 0;
-    while (this.likeAccumulator >= 100) {
-      this.likeAccumulator -= 100;
+    while (u.likeAccumulator >= 100) {
+      u.likeAccumulator -= 100;
       batches++;
     }
     if (batches > 0) {

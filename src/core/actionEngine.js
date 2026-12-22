@@ -218,7 +218,9 @@ class ActionEngine {
           }
           case 'game_effect': {
             if (!step.effectId || step.effectId === '__none__') break;
-            const repeat = Math.min(10, Math.max(1, Number(vars.repeatCount) || 1));
+            const repeat = vars.skipComboMultiply
+              ? 1
+              : Math.min(10, Math.max(1, Number(vars.repeatCount) || 1));
             for (let i = 0; i < repeat; i++) {
               this.enqueueEffect(step.effectId, user, source, vars, priority);
             }

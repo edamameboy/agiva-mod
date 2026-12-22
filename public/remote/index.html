@@ -278,6 +278,15 @@
     const urlParams = new URLSearchParams(location.search);
     let savedPin = urlParams.get('pin') || sessionStorage.getItem('agiva_remote_pin') || '';
 
+    function escHtml(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function showToast(msg) {
       const el = document.getElementById('toast-msg');
       el.textContent = msg;
@@ -350,9 +359,9 @@
       const sounds = data.sounds || [];
       document.getElementById('rem-sound-count').textContent = `${sounds.length} suara`;
       sGrid.innerHTML = sounds.map(s => `
-        <button type="button" class="deck-tile sound" data-sound="${s.id}">
+        <button type="button" class="deck-tile sound" data-sound="${escHtml(s.id)}">
           <span style="font-size:20px;">🔊</span>
-          <span>${s.name || s.id}</span>
+          <span>${escHtml(s.name || s.id)}</span>
         </button>
       `).join('');
       sGrid.querySelectorAll('[data-sound]').forEach(b => {
@@ -363,9 +372,9 @@
       const effects = data.effects || [];
       document.getElementById('rem-effect-count').textContent = `${effects.length} efek`;
       eGrid.innerHTML = effects.map(ef => `
-        <button type="button" class="deck-tile effect" data-eff="${ef.id}">
+        <button type="button" class="deck-tile effect" data-eff="${escHtml(ef.id)}">
           <span style="font-size:18px;">⚡</span>
-          <span>${ef.label || ef.id}</span>
+          <span>${escHtml(ef.label || ef.id)}</span>
         </button>
       `).join('');
       eGrid.querySelectorAll('[data-eff]').forEach(b => {
