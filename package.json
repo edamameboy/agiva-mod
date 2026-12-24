@@ -39,6 +39,8 @@
       "!data/integrations-config.json",
       "!data/obs-config.json",
       "!data/donation-config.json",
+      "!data/tts-sound-config.json",
+      "!data/widgets-config.json",
       "effects-config.json",
       "gifts-data.json",
       ".env.example",

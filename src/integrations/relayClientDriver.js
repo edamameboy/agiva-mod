@@ -282,6 +282,13 @@ class RelayClientDriver {
       delete headers['content-length'];
     }
 
+    let responded = false;
+    const sendOnce = (payload) => {
+      if (responded) return;
+      responded = true;
+      this._sendHub(payload);
+    };
+
     const localReq = http.request({
       hostname: '127.0.0.1',
       port,
@@ -300,7 +307,7 @@ class RelayClientDriver {
             outHeaders[k] = v;
           }
         }
-        this._sendHub({
+        sendOnce({
           type: 'http_proxy_res',
           reqId: reqMsg.reqId,
           statusCode: localRes.statusCode || 200,
@@ -312,7 +319,7 @@ class RelayClientDriver {
 
     localReq.on('timeout', () => {
       localReq.destroy();
-      this._sendHub({
+      sendOnce({
         type: 'http_proxy_res',
         reqId: reqMsg.reqId,
         statusCode: 504,
@@ -322,7 +329,7 @@ class RelayClientDriver {
     });
 
     localReq.on('error', (err) => {
-      this._sendHub({
+      sendOnce({
         type: 'http_proxy_res',
         reqId: reqMsg.reqId,
         statusCode: 502,

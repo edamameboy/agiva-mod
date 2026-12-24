@@ -248,8 +248,8 @@ class ActionEngine {
             break;
           }
           case 'screen_alert': {
-            const title = this.audioTtsDriver.formatTemplate(step.title || action.name, vars);
-            const subtitle = this.audioTtsDriver.formatTemplate(step.subtitle || '', vars);
+            const title = this.audioTtsDriver.formatTemplate(step.title || action.name, vars, { includeUsername: true });
+            const subtitle = this.audioTtsDriver.formatTemplate(step.subtitle || '', vars, { includeUsername: true });
             this.widgetManager.triggerScreenAlert(Number(step.screen) || 1, {
               title,
               subtitle,
@@ -292,7 +292,7 @@ class ActionEngine {
           }
           case 'obs_text': {
             if (switches.obs !== false && step.inputName) {
-              const txt = this.audioTtsDriver.formatTemplate(step.textTemplate || '', vars);
+              const txt = this.audioTtsDriver.formatTemplate(step.textTemplate || '', vars, { includeUsername: true });
               await this.obsDriver.setInputText(step.inputName, txt, true).catch(() => {});
             }
             break;

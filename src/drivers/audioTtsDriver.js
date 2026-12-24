@@ -7,7 +7,21 @@ const edgeTtsProvider = require('./edgeTtsProvider');
 const SOUNDS_DIR = paths.SOUNDS_DIR;
 const TTS_CONFIG_PATH = paths.TTS_CONFIG_PATH;
 
-const BUILT_IN_SOUND_IDS = new Set([
+const MEME_PRESET_SOUNDS = [
+  { id: 'hihuu', name: '😄 HiHuu', file: '/sounds/hihuu.mp3', icon: '😄', color: '#f59e0b', hotkey: '' },
+  { id: 'jokowi_lawan', name: '✊ Saya Akan Lawan', file: '/sounds/jokowi_lawan.mp3', icon: '✊', color: '#ef4444', hotkey: '' },
+  { id: 'fart', name: '💨 Fart', file: '/sounds/fart.mp3', icon: '💨', color: '#84cc16', hotkey: '' },
+  { id: 'akh', name: '😫 AKH', file: '/sounds/akh.mp3', icon: '😫', color: '#f97316', hotkey: '' },
+  { id: 'spongebob_fail', name: '🧽 SpongeBob Fail', file: '/sounds/spongebob_fail.mp3', icon: '🧽', color: '#eab308', hotkey: '' },
+  { id: 'antek_asing', name: '📢 Hey Antek-Antek Asing', file: '/sounds/antek_asing.mp3', icon: '📢', color: '#dc2626', hotkey: '' },
+  { id: 'prikitiw', name: '😜 Prikitiw', file: '/sounds/prikitiw.mp3', icon: '😜', color: '#ec4899', hotkey: '' },
+  { id: 'ngakak_annoying', name: '🤣 Ngakak Annoying', file: '/sounds/ngakak_annoying.mp3', icon: '🤣', color: '#fb923c', hotkey: '' },
+  { id: 'ketawa_bocil_alok', name: '😆 Ketawa Bocil Alok', file: '/sounds/ketawa_bocil_alok.mp3', icon: '😆', color: '#38bdf8', hotkey: '' },
+  { id: 'anime_wow', name: '✨ Anime Wow', file: '/sounds/anime_wow.mp3', icon: '✨', color: '#a855f7', hotkey: '' },
+  { id: 'huss_phonk', name: '🔥 HUSS HUSS Phonk', file: '/sounds/huss_phonk.mp3', icon: '🔥', color: '#6366f1', hotkey: '' }
+];
+
+const REMOVED_LEGACY_SOUND_IDS = new Set([
   'horn_basuri',
   'siren_police',
   'coin_jackpot',
@@ -17,6 +31,8 @@ const BUILT_IN_SOUND_IDS = new Set([
   'victory_fanfare',
   'laser_zap'
 ]);
+
+const BUILT_IN_SOUND_IDS = new Set(MEME_PRESET_SOUNDS.map(s => s.id));
 
 const TTS_LANG_MAP = {
   'id-id': { google: 'id', speech: 'id-ID' },
@@ -58,122 +74,26 @@ const DEFAULT_CONFIG = {
     cooldownSec: 3,
     userCooldownSec: 3,
     readGifts: true,
+    includeUsername: false,
     minGiftCoinsForTts: 5,
-    giftTemplate: '{nickname} mengirim {repeatcount} {giftname}!',
+    giftTemplate: 'Terima kasih atas {repeatcount} {giftname}!',
     readDonations: true,
-    donationTemplate: '{nickname} donasi {amount} rupiah. {comment}',
+    donationTemplate: 'Donasi {amount} rupiah. {comment}',
     readFollows: false,
-    followTemplate: 'Terima kasih {nickname} sudah follow!',
+    followTemplate: 'Terima kasih sudah follow!',
     badwords: ['anjing', 'babi', 'bangsat', 'kontol', 'memek', 'tolol', 'goblok', 'jancok', 'asu']
   },
   soundboard: {
     volume: 0.85,
     overlap: false, // false = queue sounds, true = overlap
-    items: [
-      { id: 'horn_basuri', name: '🎺 Klakson Telolet', file: '/sounds/horn_basuri.wav', icon: '🎺', color: '#f59e0b', hotkey: 'Alt+5' },
-      { id: 'siren_police', name: '🚨 Sirene Polisi', file: '/sounds/siren_police.wav', icon: '🚨', color: '#ef4444', hotkey: 'Alt+6' },
-      { id: 'coin_jackpot', name: '🪙 Koin Jackpot', file: '/sounds/coin_jackpot.wav', icon: '🪙', color: '#22c55e', hotkey: 'Alt+7' },
-      { id: 'explosion_boom', name: '💥 Ledakan Boom', file: '/sounds/explosion_boom.wav', icon: '💥', color: '#f97316', hotkey: 'Alt+8' },
-      { id: 'jump_boing', name: '🦘 Lompat Boing', file: '/sounds/jump_boing.wav', icon: '🦘', color: '#38bdf8', hotkey: '' },
-      { id: 'alert_danger', name: '⚠️ Danger Alarm', file: '/sounds/alert_danger.wav', icon: '⚠️', color: '#eab308', hotkey: '' },
-      { id: 'victory_fanfare', name: '🏆 Victory Fanfare', file: '/sounds/victory_fanfare.wav', icon: '🏆', color: '#a855f7', hotkey: '' },
-      { id: 'laser_zap', name: '⚡ Laser Zap', file: '/sounds/laser_zap.wav', icon: '⚡', color: '#ec4899', hotkey: '' }
-    ]
+    dismissedPresetIds: [],
+    items: MEME_PRESET_SOUNDS.map(s => ({ ...s }))
   }
 };
-
-/**
- * Generate a simple 16-bit PCM mono WAV buffer for built-in sound effects
- * so the soundboard works out-of-the-box without external binary assets.
- */
-function generateWavBuffer(durationSec, sampleFn) {
-  const sampleRate = 22050;
-  const numSamples = Math.floor(sampleRate * durationSec);
-  const dataSize = numSamples * 2;
-  const buf = Buffer.alloc(44 + dataSize);
-
-  buf.write('RIFF', 0);
-  buf.writeUInt32LE(36 + dataSize, 4);
-  buf.write('WAVE', 8);
-  buf.write('fmt ', 12);
-  buf.writeUInt32LE(16, 16); // PCM chunk size
-  buf.writeUInt16LE(1, 20);  // PCM format
-  buf.writeUInt16LE(1, 22);  // Mono
-  buf.writeUInt32LE(sampleRate, 24);
-  buf.writeUInt32LE(sampleRate * 2, 28);
-  buf.writeUInt16LE(2, 32);
-  buf.writeUInt16LE(16, 34);
-  buf.write('data', 36);
-  buf.writeUInt32LE(dataSize, 40);
-
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    const raw = Math.max(-1, Math.min(1, sampleFn(t, durationSec)));
-    const val = Math.floor(raw * 32767);
-    buf.writeInt16LE(val, 44 + i * 2);
-  }
-  return buf;
-}
 
 function ensureBuiltInSounds() {
   if (!fs.existsSync(SOUNDS_DIR)) {
     fs.mkdirSync(SOUNDS_DIR, { recursive: true });
-  }
-
-  const generators = {
-    'horn_basuri.wav': () => generateWavBuffer(1.2, (t) => {
-      const notes = [523.25, 659.25, 783.99, 659.25, 880.0, 783.99];
-      const idx = Math.min(notes.length - 1, Math.floor(t / 0.2));
-      const f = notes[idx];
-      const env = Math.sin(Math.PI * ((t % 0.2) / 0.2));
-      return 0.6 * env * (Math.sin(2 * Math.PI * f * t) + 0.3 * Math.sin(4 * Math.PI * f * t));
-    }),
-    'siren_police.wav': () => generateWavBuffer(1.4, (t) => {
-      const f = 650 + 300 * Math.sin(2 * Math.PI * 2.5 * t);
-      return 0.55 * Math.sin(2 * Math.PI * f * t);
-    }),
-    'coin_jackpot.wav': () => generateWavBuffer(0.7, (t) => {
-      const f = t < 0.12 ? 987.77 : 1318.51;
-      const env = Math.exp(-3.5 * (t < 0.12 ? t : t - 0.12));
-      return 0.65 * env * Math.sin(2 * Math.PI * f * t);
-    }),
-    'explosion_boom.wav': () => generateWavBuffer(1.1, (t) => {
-      const noise = (Math.random() * 2 - 1);
-      const sub = Math.sin(2 * Math.PI * (110 * Math.exp(-3 * t)) * t);
-      const env = Math.exp(-3.2 * t);
-      return 0.8 * env * (0.65 * noise + 0.35 * sub);
-    }),
-    'jump_boing.wav': () => generateWavBuffer(0.55, (t) => {
-      const f = 180 + 620 * (t / 0.55);
-      const env = 1 - (t / 0.55);
-      return 0.6 * env * Math.sin(2 * Math.PI * f * t);
-    }),
-    'alert_danger.wav': () => generateWavBuffer(0.9, (t) => {
-      const pulse = (t % 0.22) < 0.14 ? 1 : 0;
-      return 0.6 * pulse * (Math.sin(2 * Math.PI * 880 * t) + 0.4 * Math.sin(2 * Math.PI * 440 * t));
-    }),
-    'victory_fanfare.wav': () => generateWavBuffer(1.2, (t) => {
-      const notes = [523.25, 523.25, 523.25, 659.25, 783.99, 1046.5];
-      const idx = Math.min(notes.length - 1, Math.floor(t / 0.2));
-      const env = Math.exp(-1.5 * (t % 0.2));
-      return 0.6 * env * Math.sin(2 * Math.PI * notes[idx] * t);
-    }),
-    'laser_zap.wav': () => generateWavBuffer(0.45, (t) => {
-      const f = 1400 * Math.exp(-6 * t) + 120;
-      const env = 1 - (t / 0.45);
-      return 0.65 * env * Math.sin(2 * Math.PI * f * t);
-    })
-  };
-
-  for (const [filename, gen] of Object.entries(generators)) {
-    const fullPath = path.join(SOUNDS_DIR, filename);
-    if (!fs.existsSync(fullPath)) {
-      try {
-        fs.writeFileSync(fullPath, gen());
-      } catch (e) {
-        console.error('[AudioTTS] Failed to create built-in sound:', filename, e.message);
-      }
-    }
   }
 }
 
@@ -273,6 +193,7 @@ class AudioTtsDriver {
 
   _normalizeTtsConfig(tts = {}, rawUpdates = null) {
     const next = { ...DEFAULT_CONFIG.tts, ...tts };
+    next.includeUsername = Boolean(next.includeUsername);
 
     // Volume: accept 0..1 or 0..100
     const rawVol = Number(next.volume);
@@ -387,16 +308,42 @@ class AudioTtsDriver {
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (fs.existsSync(TTS_CONFIG_PATH)) {
         const saved = JSON.parse(fs.readFileSync(TTS_CONFIG_PATH, 'utf8'));
+        const rawItems = Array.isArray(saved.soundboard?.items)
+          ? saved.soundboard.items.slice()
+          : DEFAULT_CONFIG.soundboard.items.map(s => ({ ...s }));
+        let configChanged = false;
+        const savedItems = rawItems.filter(item => {
+          if (item && REMOVED_LEGACY_SOUND_IDS.has(item.id)) {
+            configChanged = true;
+            return false;
+          }
+          return true;
+        });
+        const dismissed = new Set(
+          Array.isArray(saved.soundboard?.dismissedPresetIds)
+            ? saved.soundboard.dismissedPresetIds.map(String)
+            : []
+        );
+        const existingIds = new Set(savedItems.map(i => i?.id).filter(Boolean));
+        for (const preset of MEME_PRESET_SOUNDS) {
+          if (!existingIds.has(preset.id) && !dismissed.has(preset.id)) {
+            savedItems.push({ ...preset });
+            existingIds.add(preset.id);
+            configChanged = true;
+          }
+        }
         this.config = {
           tts: this._normalizeTtsConfig(saved.tts || {}, null),
           soundboard: {
             ...DEFAULT_CONFIG.soundboard,
             ...(saved.soundboard || {}),
-            items: Array.isArray(saved.soundboard?.items) && saved.soundboard.items.length > 0
-              ? saved.soundboard.items
-              : DEFAULT_CONFIG.soundboard.items
+            dismissedPresetIds: Array.from(dismissed),
+            items: savedItems
           }
         };
+        if (configChanged) {
+          this.saveConfig();
+        }
       } else {
         this.saveConfig();
       }
@@ -412,8 +359,12 @@ class AudioTtsDriver {
       }
       if (nextConfig.soundboard) {
         this.config.soundboard = {
+          ...DEFAULT_CONFIG.soundboard,
           ...this.config.soundboard,
           ...nextConfig.soundboard,
+          dismissedPresetIds: Array.isArray(nextConfig.soundboard.dismissedPresetIds)
+            ? nextConfig.soundboard.dismissedPresetIds
+            : (this.config.soundboard.dismissedPresetIds || []),
           items: Array.isArray(nextConfig.soundboard.items)
             ? nextConfig.soundboard.items
             : this.config.soundboard.items
@@ -487,16 +438,37 @@ class AudioTtsDriver {
     return clean;
   }
 
-  formatTemplate(template, vars = {}) {
+  formatTemplate(template, vars = {}, opts = {}) {
     if (!template) return '';
-    return String(template)
-      .replace(/\{nickname\}/gi, vars.nickname || vars.user || 'Penonton')
-      .replace(/\{user\}/gi, vars.user || vars.nickname || 'Penonton')
+    const includeUser = opts.includeUsername !== undefined
+      ? Boolean(opts.includeUsername)
+      : Boolean(this.config?.tts?.includeUsername);
+    let tpl = String(template);
+    if (!includeUser && tpl.trim().toLowerCase() === '{nickname} mengirim {repeatcount} {giftname}!') {
+      tpl = 'Terima kasih atas {repeatcount} {giftname}!';
+    }
+    let out = includeUser
+      ? tpl
+          .replace(/\{nickname\}/gi, vars.nickname || vars.user || 'Penonton')
+          .replace(/\{user\}/gi, vars.user || vars.nickname || 'Penonton')
+          .replace(/\{username\}/gi, vars.user || vars.nickname || 'Penonton')
+      : tpl.replace(/@?\{(?:nickname|user|username)\}/gi, '');
+
+    out = out
       .replace(/\{giftname\}|\{gift\}/gi, vars.giftName || 'Gift')
       .replace(/\{coins\}/gi, String(vars.coins ?? ''))
       .replace(/\{repeatcount\}|\{repeat\}/gi, String(vars.repeatCount ?? 1))
       .replace(/\{comment\}/gi, vars.comment || '')
       .replace(/\{amount\}/gi, vars.amount ? Number(vars.amount).toLocaleString('id-ID') : '0');
+
+    if (!includeUser) {
+      out = out
+        .replace(/\s+/g, ' ')
+        .replace(/\s+([,.!?:;])/g, '$1')
+        .replace(/^[\s,:;-]+/, '')
+        .trim();
+    }
+    return out;
   }
 
   getVoiceParams(preset, explicitLang) {
@@ -670,7 +642,9 @@ class AudioTtsDriver {
     this.userLastTtsAt.delete(uid);
     this.userLastTtsAt.set(uid, now);
 
-    const spokenText = `${chatData.nickname || chatData.user || 'Penonton'} bilang: ${textToRead}`;
+    const spokenText = this.config.tts.includeUsername
+      ? `${chatData.nickname || chatData.user || 'Penonton'} bilang: ${textToRead}`
+      : textToRead;
     return this.speak(spokenText, { user: uid }, masterTtsEnabled);
   }
 
@@ -743,6 +717,15 @@ class AudioTtsDriver {
     const idx = this.config.soundboard.items.findIndex(i => i.id === id);
     if (idx === -1) return false;
     const [removed] = this.config.soundboard.items.splice(idx, 1);
+    if (removed && BUILT_IN_SOUND_IDS.has(removed.id)) {
+      const dismissed = new Set(
+        Array.isArray(this.config.soundboard.dismissedPresetIds)
+          ? this.config.soundboard.dismissedPresetIds
+          : []
+      );
+      dismissed.add(removed.id);
+      this.config.soundboard.dismissedPresetIds = Array.from(dismissed);
+    }
     this.saveConfig();
 
     if (removed && !BUILT_IN_SOUND_IDS.has(removed.id) && removed.file && String(removed.file).startsWith('/sounds/')) {

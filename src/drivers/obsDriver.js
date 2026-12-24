@@ -80,6 +80,11 @@ class ObsDriver {
       clearTimeout(timer);
     }
     this.sourceRevertTimers.clear();
+    for (const [reqId, pending] of this.pendingRequests.entries()) {
+      clearTimeout(pending.timer);
+      this.pendingRequests.delete(reqId);
+      try { pending.reject(new Error('OBS WebSocket disconnected')); } catch {}
+    }
     if (this.ws) {
       try {
         this.ws.removeAllListeners();
@@ -134,6 +139,7 @@ class ObsDriver {
       }, 4500);
 
       ws.on('message', async (raw) => {
+        if (this.ws !== ws) return;
         try {
           const msg = JSON.parse(raw.toString());
           // OpCode 0 = Hello (OBS WebSocket v5)
@@ -189,13 +195,14 @@ class ObsDriver {
 
       ws.on('close', () => {
         clearTimeout(timeout);
-        const wasConnected = this.isConnected;
-        this.isConnected = false;
-        this.broadcast({ type: 'obs_status', status: this.getStatus() });
         if (!settled) {
           settled = true;
           reject(new Error('OBS WebSocket closed (cek password atau port 4455)'));
         }
+        if (this.ws !== ws) return;
+        const wasConnected = this.isConnected;
+        this.isConnected = false;
+        this.broadcast({ type: 'obs_status', status: this.getStatus() });
         if (!this.manualDisconnect && this.config.url && (wasConnected || this._hasConnectedOnce || this.config.autoConnect)) {
           this._scheduleReconnect();
         }
@@ -203,11 +210,12 @@ class ObsDriver {
 
       ws.on('error', (err) => {
         clearTimeout(timeout);
-        this.isConnected = false;
         if (!settled) {
           settled = true;
           reject(err);
         }
+        if (this.ws !== ws) return;
+        this.isConnected = false;
       });
     });
   }

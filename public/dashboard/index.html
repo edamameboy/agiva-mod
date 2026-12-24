@@ -871,11 +871,12 @@
                 <label class="checkbox-label"><input type="checkbox" id="tts-read-chat" checked> Baca Live Chat</label>
                 <label class="checkbox-label"><input type="checkbox" id="tts-read-gift" checked> Baca Alert Gift</label>
                 <label class="checkbox-label"><input type="checkbox" id="tts-read-donation" checked> Baca Alert Saweria/Donasi</label>
+                <label class="checkbox-label"><input type="checkbox" id="tts-include-username"> Sebut Nama Username di TTS</label>
                 <label class="checkbox-label"><input type="checkbox" id="tts-play-in-dashboard" checked> Putar Suara Langsung di Dashboard Ini</label>
               </div>
 
               <label class="form-label" for="tts-template-gift">Template Kalimat Gift / Donasi</label>
-              <input type="text" id="tts-template-gift" class="form-input" value="Terima kasih {nickname} atas {repeatcount} {giftname}!">
+              <input type="text" id="tts-template-gift" class="form-input" value="Terima kasih atas {repeatcount} {giftname}!">
 
               <label class="form-label" for="tts-badwords">Filter Kata Kasar / Badwords (Pisahkan koma)</label>
               <input type="text" id="tts-badwords" class="form-input" placeholder="anjing, tolol, goblok, slot, judi">
@@ -896,7 +897,7 @@
                 <button type="button" class="btn-sm" id="btn-open-media-from-tts">🗂️ Media Library</button>
                 <label class="btn-sm primary" style="cursor:pointer; margin:0;">
                   + Upload MP3/WAV
-                  <input type="file" id="soundboard-upload-input" accept=".mp3,.wav,.ogg" style="display:none">
+                  <input type="file" id="soundboard-upload-input" accept=".mp3,.wav,.ogg,.webm" style="display:none">
                 </label>
               </div>
             </div>
@@ -2878,6 +2879,85 @@
         <button type="button" class="btn-secondary" id="btn-modal-check-update">🔍 Cek Rilis Terbaru</button>
         <button type="button" class="btn-primary" id="btn-modal-apply-update" style="display: none; font-weight: 800; background: var(--accent-green); color: #000;">⚡ Download &amp; Pasang Otomatis</button>
         <button type="button" class="btn-sm" id="btn-modal-open-release">🌐 Buka GitHub Releases</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7B: Soundboard Upload & Audio Crop / Trim -->
+  <div class="modal-backdrop" id="modal-sound-crop" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-sound-crop-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <span id="modal-sound-crop-title">✂️ Tambah &amp; Crop Audio Soundboard</span>
+        <button type="button" class="btn-close-modal" data-close="modal-sound-crop" aria-label="Tutup">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row-2" style="margin-bottom: 10px;">
+          <div>
+            <label class="form-label" for="sc-name">Nama Efek Suara</label>
+            <input type="text" id="sc-name" class="form-input" placeholder="Mis. Ketawa Viral">
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <div style="width: 90px;">
+              <label class="form-label" for="sc-icon">Ikon</label>
+              <input type="text" id="sc-icon" class="form-input" value="🔊" style="text-align: center;">
+            </div>
+            <div style="flex: 1;">
+              <label class="form-label" for="sc-color">Warna Kartu</label>
+              <input type="color" id="sc-color" class="form-input" value="#6366f1" style="height: 38px; padding: 3px;">
+            </div>
+          </div>
+        </div>
+
+        <div id="sc-long-warning" style="display: none; margin-bottom: 10px; padding: 8px 12px; border-radius: var(--radius); border: 2px solid #f59e0b; background: rgba(245, 158, 11, 0.14); font-size: 12px; font-weight: 700;">
+          ⚠️ Durasi audio lebih dari 10 detik — otomatis disarankan crop <code>0–10 dtk</code>. Geser slider atau klik <strong>Full</strong> untuk memakai seluruh audio.
+        </div>
+
+        <div id="sc-decode-note" style="display: none; margin-bottom: 10px; padding: 8px 12px; border-radius: var(--radius); border: 2px solid var(--line); background: var(--bg-body); font-size: 12px;">
+          ℹ️ Waveform/crop tidak tersedia untuk format file ini, audio akan diunggah apa adanya.
+        </div>
+
+        <div id="sc-crop-controls">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 700;">
+            <span id="sc-duration-info">Memuat audio...</span>
+            <span style="color: var(--text-muted); font-weight: 600;">Seret batas hijau/merah di waveform</span>
+          </div>
+
+          <canvas id="sc-waveform" width="560" height="96" style="width: 100%; height: 96px; display: block; border: 2px solid var(--line); border-radius: var(--radius); background: #0f172a; cursor: ew-resize; margin-bottom: 12px;"></canvas>
+
+          <div class="form-row-2" style="margin-bottom: 10px;">
+            <div>
+              <label class="form-label" for="sc-start-sec">Mulai (detik)</label>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <input type="range" id="sc-start-range" min="0" max="10" step="0.05" value="0" style="flex: 1;">
+                <input type="number" id="sc-start-sec" class="form-input" min="0" max="10" step="0.05" value="0" style="width: 82px; text-align: center; margin-bottom: 0;">
+              </div>
+            </div>
+            <div>
+              <label class="form-label" for="sc-end-sec">Selesai (detik)</label>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <input type="range" id="sc-end-range" min="0" max="10" step="0.05" value="10" style="flex: 1;">
+                <input type="number" id="sc-end-sec" class="form-input" min="0" max="10" step="0.05" value="10" style="width: 82px; text-align: center; margin-bottom: 0;">
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn-sm" id="sc-quick-3">0–3 dtk</button>
+              <button type="button" class="btn-sm" id="sc-quick-5">0–5 dtk</button>
+              <button type="button" class="btn-sm" id="sc-quick-10">0–10 dtk</button>
+              <button type="button" class="btn-sm" id="sc-quick-full">Full</button>
+            </div>
+            <div style="display: flex; gap: 6px;">
+              <button type="button" class="btn-sm success" id="sc-btn-preview">▶️ Preview Hasil Crop</button>
+              <button type="button" class="btn-sm danger" id="sc-btn-stop">⏹️ Stop</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" data-close="modal-sound-crop">Batal</button>
+        <button type="button" class="btn-primary" id="sc-btn-save">💾 Simpan ke Soundboard</button>
       </div>
     </div>
   </div>

@@ -165,7 +165,7 @@ function synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs }) {
       const ssmlMsg =
         `X-RequestId:${requestId}\r\n` +
         `Content-Type:application/ssml+xml\r\n` +
-        `X-Timestamp:${ts}Z\r\n` +
+        `X-Timestamp:${ts}\r\n` +
         `Path:ssml\r\n\r\n` +
         `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${langAttr}'>` +
         `<voice name='${safeVoice}'><prosody pitch='${pitchStr}' rate='${rateStr}'>${escapedText}</prosody></voice></speak>`;

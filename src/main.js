@@ -37,11 +37,15 @@ global.agivaElectronBridge = {
   isElectron: true,
 
   openExternal(url) {
-    if (url && typeof shell?.openExternal === 'function') {
-      shell.openExternal(url);
+    if (!url || typeof shell?.openExternal !== 'function') return false;
+    try {
+      const parsed = new URL(String(url));
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      Promise.resolve(shell.openExternal(parsed.toString())).catch(() => {});
       return true;
+    } catch {
+      return false;
     }
-    return false;
   },
 
   async openPath(filePath) {

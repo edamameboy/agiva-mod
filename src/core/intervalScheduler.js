@@ -106,6 +106,33 @@ class IntervalScheduler {
     return this.getState();
   }
 
+  importState(input = {}) {
+    if (!input || typeof input !== 'object') return this.getState();
+    const onlyWhenLive = input.onlyWhenLive !== undefined
+      ? input.onlyWhenLive
+      : input.settings?.onlyWhenLive;
+    if (onlyWhenLive !== undefined) {
+      this.data.onlyWhenLive = Boolean(onlyWhenLive);
+    }
+    if (Array.isArray(input.timers)) {
+      this.data.timers = input.timers.map((t, idx) => ({
+        id: String(t?.id || `int_${Date.now()}_${idx}`),
+        name: String(t?.name || 'Interval Timer').trim(),
+        enabled: t?.enabled !== false,
+        intervalMinutes: Math.max(0.1, Number(t?.intervalMinutes) || 5),
+        onlyWhenLive: t?.onlyWhenLive !== undefined ? Boolean(t.onlyWhenLive) : true,
+        mode: ['action', 'chat', 'points_drop'].includes(t?.mode) ? t.mode : 'action',
+        actionId: String(t?.actionId || ''),
+        chatMessage: String(t?.chatMessage || ''),
+        dropAmount: Math.max(1, Number(t?.dropAmount) || 50),
+        lastRunAt: Number(t?.lastRunAt) || Date.now()
+      }));
+    }
+    this.scheduleSave();
+    this.broadcast({ type: 'intervals_update', state: this.getState() });
+    return this.getState();
+  }
+
   upsertTimer(input = {}) {
     const id = input.id || `int_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const clean = {

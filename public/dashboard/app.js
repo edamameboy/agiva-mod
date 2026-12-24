@@ -728,6 +728,10 @@ function openModal(id) {
   if (el) el.style.display = 'flex';
 }
 function closeModal(id) {
+  if (id === 'modal-sound-crop') {
+    if (typeof cancelCropDecode === 'function') cancelCropDecode();
+    if (typeof stopCropPreview === 'function') stopCropPreview();
+  }
   const el = document.getElementById(id);
   if (el) el.style.display = 'none';
 }
@@ -736,7 +740,13 @@ document.querySelectorAll('[data-close]').forEach(btn => {
 });
 document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
   backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) backdrop.style.display = 'none';
+    if (e.target === backdrop) {
+      if (backdrop.id === 'modal-sound-crop') {
+        if (typeof cancelCropDecode === 'function') cancelCropDecode();
+        if (typeof stopCropPreview === 'function') stopCropPreview();
+      }
+      backdrop.style.display = 'none';
+    }
   });
 });
 
@@ -2043,17 +2053,6 @@ document.getElementById('btn-save-queue')?.addEventListener('click', async () =>
 });
 
 // ─── Batch A: Free Indonesian TTS & Soundboard ────────────
-const BUILT_IN_SOUNDS = new Set([
-  'horn_basuri',
-  'siren_police',
-  'coin_jackpot',
-  'explosion_boom',
-  'jump_boing',
-  'alert_danger',
-  'victory_fanfare',
-  'laser_zap'
-]);
-
 const dashTtsQueue = [];
 let isPlayingDashTts = false;
 let currentDashboardTtsAudio = null;
@@ -2146,6 +2145,8 @@ function processDashboardTtsQueue() {
   playNextChunk();
 }
 
+const dashboardSoundAudios = new Set();
+
 function stopDashboardTts() {
   dashTtsQueue.length = 0;
   isPlayingDashTts = false;
@@ -2153,6 +2154,10 @@ function stopDashboardTts() {
     try { currentDashboardTtsAudio.pause(); } catch {}
     currentDashboardTtsAudio = null;
   }
+  for (const a of dashboardSoundAudios) {
+    try { a.pause(); } catch {}
+  }
+  dashboardSoundAudios.clear();
   if ('speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch {}
   }
@@ -2163,10 +2168,20 @@ function handleDashboardSoundPlay(payload) {
   if (!src) return;
   const playLocal = document.getElementById('tts-play-in-dashboard')?.checked ?? true;
   if (!playLocal) return;
+  if (!payload.overlap) {
+    for (const a of dashboardSoundAudios) {
+      try { a.pause(); } catch {}
+    }
+    dashboardSoundAudios.clear();
+  }
   const rawVol = Number(payload.volume ?? 0.85);
   const audio = new Audio(src);
   audio.volume = Math.max(0, Math.min(1, rawVol > 1 ? rawVol / 100 : rawVol));
-  audio.play().catch(() => {});
+  dashboardSoundAudios.add(audio);
+  const cleanup = () => dashboardSoundAudios.delete(audio);
+  audio.addEventListener('ended', cleanup, { once: true });
+  audio.addEventListener('error', cleanup, { once: true });
+  audio.play().catch(cleanup);
 }
 
 function renderTtsTab() {
@@ -2224,7 +2239,8 @@ function renderTtsTab() {
   setChk('tts-read-chat', readChatEnabled);
   setChk('tts-read-gift', tts.readGifts !== false);
   setChk('tts-read-donation', tts.readDonations !== false);
-  setVal('tts-template-gift', tts.giftTemplate || 'Terima kasih {nickname} atas {repeatcount} {giftname}!');
+  setChk('tts-include-username', Boolean(tts.includeUsername));
+  setVal('tts-template-gift', tts.giftTemplate || 'Terima kasih atas {repeatcount} {giftname}!');
   setVal('tts-badwords', (tts.badwords || []).join(', '));
 
   const grid = document.getElementById('soundboard-grid');
@@ -2233,11 +2249,17 @@ function renderTtsTab() {
     (sb.items || []).forEach(item => {
       const div = document.createElement('div');
       div.className = 'sound-card';
+      const rawName = String(item.name || item.id || '');
+      const iconStr = String(item.icon || '').trim();
+      const displayName = (iconStr && !rawName.startsWith(iconStr)) ? `${iconStr} ${rawName}` : rawName;
+      if (typeof item.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.color.trim())) {
+        div.style.borderTop = `4px solid ${item.color.trim()}`;
+      }
       div.innerHTML = `
-        <div class="sound-card-title">${esc(item.name)}</div>
+        <div class="sound-card-title">${esc(displayName)}</div>
         <div class="sound-card-actions">
           <button type="button" class="btn-sm success" style="flex:1" onclick="playSoundItem('${esc(item.id)}')">▶ Play</button>
-          ${!BUILT_IN_SOUNDS.has(item.id) ? `<button type="button" class="btn-sm danger" onclick="deleteSoundItem('${esc(item.id)}')">✕</button>` : ''}
+          <button type="button" class="btn-sm danger" onclick="deleteSoundItem('${esc(item.id)}')">✕</button>
         </div>
       `;
       grid.appendChild(div);
@@ -2320,6 +2342,7 @@ document.getElementById('btn-tts-save')?.addEventListener('click', async () => {
       chatCommand: prefixRaw || '!tts',
       readGifts: document.getElementById('tts-read-gift')?.checked ?? true,
       readDonations: document.getElementById('tts-read-donation')?.checked ?? true,
+      includeUsername: Boolean(document.getElementById('tts-include-username')?.checked),
       giftTemplate: document.getElementById('tts-template-gift')?.value || '',
       badwords
     }
@@ -2361,26 +2384,518 @@ window.deleteSoundItem = async (id) => {
   }
 };
 
-document.getElementById('soundboard-upload-input')?.addEventListener('change', async (e) => {
+// ─── Soundboard Manual Upload & Web Audio Crop / Trim ─────
+const soundCropState = {
+  file: null,
+  audioBuffer: null,
+  audioCtx: null,
+  previewSource: null,
+  previewRaf: null,
+  previewStartAt: 0,
+  previewOffsetSec: 0,
+  playheadSec: null,
+  duration: 0,
+  startSec: 0,
+  endSec: 0,
+  peaks: [],
+  dragTarget: null,
+  decodeFailed: false,
+  decodeSeq: 0,
+  isDecoding: false
+};
+
+function cancelCropDecode() {
+  soundCropState.decodeSeq++;
+  soundCropState.isDecoding = false;
+}
+
+function stopCropPreview() {
+  if (soundCropState.previewRaf) {
+    cancelAnimationFrame(soundCropState.previewRaf);
+    soundCropState.previewRaf = null;
+  }
+  if (soundCropState.previewSource) {
+    try {
+      soundCropState.previewSource.onended = null;
+      soundCropState.previewSource.stop();
+      soundCropState.previewSource.disconnect();
+    } catch {}
+    soundCropState.previewSource = null;
+  }
+  soundCropState.playheadSec = null;
+  if (soundCropState.audioBuffer) drawCropWaveform();
+}
+
+function getSoundCropContext() {
+  if (!soundCropState.audioCtx || soundCropState.audioCtx.state === 'closed') {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    soundCropState.audioCtx = new AudioCtx();
+  }
+  return soundCropState.audioCtx;
+}
+
+function computeWaveformPeaks(audioBuffer, bars = 140) {
+  const len = audioBuffer.length;
+  const chCount = audioBuffer.numberOfChannels;
+  const step = Math.max(1, Math.floor(len / bars));
+  const peaks = new Array(bars).fill(0);
+  for (let b = 0; b < bars; b++) {
+    const start = b * step;
+    const end = Math.min(len, start + step);
+    let maxVal = 0;
+    for (let c = 0; c < chCount; c++) {
+      const data = audioBuffer.getChannelData(c);
+      for (let i = start; i < end; i++) {
+        const v = Math.abs(data[i]);
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    peaks[b] = maxVal;
+  }
+  const peakMax = Math.max(0.01, ...peaks);
+  return peaks.map(p => p / peakMax);
+}
+
+function drawCropWaveform() {
+  const canvas = document.getElementById('sc-waveform');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, w, h);
+
+  const dur = Math.max(0.01, soundCropState.duration);
+  const xStart = (soundCropState.startSec / dur) * w;
+  const xEnd = (soundCropState.endSec / dur) * w;
+
+  // Highlight selected region
+  ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+  ctx.fillRect(xStart, 0, Math.max(1, xEnd - xStart), h);
+
+  // Waveform bars
+  const peaks = soundCropState.peaks;
+  if (peaks.length > 0) {
+    const barW = w / peaks.length;
+    for (let i = 0; i < peaks.length; i++) {
+      const bx = i * barW;
+      const mid = bx + barW / 2;
+      const inSelection = mid >= xStart && mid <= xEnd;
+      const bh = Math.max(4, peaks[i] * (h - 14));
+      ctx.fillStyle = inSelection ? '#38bdf8' : 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(bx + 1, (h - bh) / 2, Math.max(1.5, barW - 2), bh);
+    }
+  }
+
+  // Dim excluded areas
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.52)';
+  if (xStart > 0) ctx.fillRect(0, 0, xStart, h);
+  if (xEnd < w) ctx.fillRect(xEnd, 0, w - xEnd, h);
+
+  // Start / End handles
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(Math.max(0, xStart - 2), 0, 4, h);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(Math.min(w - 4, xEnd - 2), 0, 4, h);
+
+  // Live playhead
+  if (soundCropState.playheadSec !== null) {
+    const xp = (soundCropState.playheadSec / dur) * w;
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(xp - 1, 0, 2, h);
+  }
+}
+
+function syncCropInputs(skipInputId = null) {
+  const dur = Math.max(0.05, soundCropState.duration);
+  const startSec = Math.max(0, Math.min(dur - 0.05, soundCropState.startSec));
+  const endSec = Math.max(startSec + 0.05, Math.min(dur, soundCropState.endSec));
+  soundCropState.startSec = Number(startSec.toFixed(2));
+  soundCropState.endSec = Number(endSec.toFixed(2));
+
+  const sRange = document.getElementById('sc-start-range');
+  const sNum = document.getElementById('sc-start-sec');
+  const eRange = document.getElementById('sc-end-range');
+  const eNum = document.getElementById('sc-end-sec');
+  const maxStr = dur.toFixed(2);
+  if (sRange) { sRange.max = maxStr; sRange.value = String(soundCropState.startSec); }
+  if (sNum) {
+    sNum.max = maxStr;
+    if (skipInputId !== 'sc-start-sec') sNum.value = String(soundCropState.startSec);
+  }
+  if (eRange) { eRange.max = maxStr; eRange.value = String(soundCropState.endSec); }
+  if (eNum) {
+    eNum.max = maxStr;
+    if (skipInputId !== 'sc-end-sec') eNum.value = String(soundCropState.endSec);
+  }
+
+  const info = document.getElementById('sc-duration-info');
+  if (info) {
+    const selLen = Math.max(0, soundCropState.endSec - soundCropState.startSec);
+    info.textContent = `Total: ${dur.toFixed(2)} dtk · Pilihan: ${soundCropState.startSec.toFixed(2)}s – ${soundCropState.endSec.toFixed(2)}s (${selLen.toFixed(2)} dtk)`;
+  }
+  drawCropWaveform();
+}
+
+function setCropRange(startSec, endSec) {
+  stopCropPreview();
+  soundCropState.startSec = Number(startSec) || 0;
+  soundCropState.endSec = Number(endSec) || soundCropState.duration;
+  syncCropInputs();
+}
+
+function encodeMonoPcm16Wav(channelSlices, sampleRate) {
+  const numSamples = channelSlices.length > 0 ? channelSlices[0].length : 0;
+  const chCount = Math.max(1, channelSlices.length);
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (off, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    let sum = 0;
+    for (let c = 0; c < chCount; c++) sum += channelSlices[c][i] || 0;
+    const sample = Math.max(-1, Math.min(1, sum / chCount));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+    offset += 2;
+  }
+  return new Uint8Array(buffer);
+}
+
+function uint8ToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function encodeCroppedWavBase64(audioBuffer, startSec, endSec) {
+  const srcRate = audioBuffer.sampleRate;
+  const startSample = Math.max(0, Math.min(audioBuffer.length - 1, Math.floor(startSec * srcRate)));
+  const endSample = Math.max(startSample + 1, Math.min(audioBuffer.length, Math.floor(endSec * srcRate)));
+  const srcLen = endSample - startSample;
+
+  const candidateRates = [...new Set([Math.min(srcRate, 44100), 22050, 16000, 11025, 8000].filter(r => r <= srcRate))];
+  let targetRate = candidateRates[candidateRates.length - 1];
+  for (const r of candidateRates) {
+    const estBytes = 44 + Math.ceil((srcLen / srcRate) * r) * 2;
+    if (estBytes <= 7.8 * 1024 * 1024) {
+      targetRate = r;
+      break;
+    }
+  }
+  const finalEstBytes = 44 + Math.ceil((srcLen / srcRate) * targetRate) * 2;
+  if (finalEstBytes > 7.9 * 1024 * 1024) {
+    throw new Error('Durasi crop terlalu panjang (melebihi batas 8 MB). Silakan potong durasi lebih pendek.');
+  }
+
+  const ratio = srcRate / targetRate;
+  const outLen = Math.max(1, Math.floor(srcLen / ratio));
+  const channelSlices = [];
+  for (let c = 0; c < audioBuffer.numberOfChannels; c++) {
+    const ch = audioBuffer.getChannelData(c);
+    if (ratio === 1) {
+      channelSlices.push(ch.subarray(startSample, endSample));
+    } else {
+      const resampled = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const idx = startSample + Math.min(srcLen - 1, Math.floor(i * ratio));
+        resampled[i] = ch[idx];
+      }
+      channelSlices.push(resampled);
+    }
+  }
+  const wavBytes = encodeMonoPcm16Wav(channelSlices, Math.round(targetRate));
+  return `data:audio/wav;base64,${uint8ToBase64(wavBytes)}`;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Gagal membaca file audio'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function startCropPreview() {
+  if (!soundCropState.audioBuffer) return;
+  stopCropPreview();
+  const ctx = getSoundCropContext();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+  const start = Math.max(0, soundCropState.startSec);
+  const dur = Math.max(0.05, soundCropState.endSec - start);
+  const src = ctx.createBufferSource();
+  src.buffer = soundCropState.audioBuffer;
+  src.connect(ctx.destination);
+  soundCropState.previewSource = src;
+  soundCropState.previewStartAt = ctx.currentTime;
+  soundCropState.previewOffsetSec = start;
+  soundCropState.playheadSec = start;
+
+  src.onended = () => {
+    if (soundCropState.previewSource === src) {
+      stopCropPreview();
+    }
+  };
+  src.start(0, start, dur);
+
+  const tick = () => {
+    if (!soundCropState.previewSource) return;
+    const elapsed = ctx.currentTime - soundCropState.previewStartAt;
+    soundCropState.playheadSec = Math.min(soundCropState.endSec, soundCropState.previewOffsetSec + elapsed);
+    drawCropWaveform();
+    soundCropState.previewRaf = requestAnimationFrame(tick);
+  };
+  soundCropState.previewRaf = requestAnimationFrame(tick);
+}
+
+async function openSoundCropModal(file) {
+  stopCropPreview();
+  const seq = ++soundCropState.decodeSeq;
+  soundCropState.file = file;
+  soundCropState.audioBuffer = null;
+  soundCropState.peaks = [];
+  soundCropState.decodeFailed = false;
+  soundCropState.isDecoding = true;
+  soundCropState.duration = 0;
+  soundCropState.startSec = 0;
+  soundCropState.endSec = 0;
+
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  const nameInp = document.getElementById('sc-name');
+  const iconInp = document.getElementById('sc-icon');
+  const colorInp = document.getElementById('sc-color');
+  const warnEl = document.getElementById('sc-long-warning');
+  const noteEl = document.getElementById('sc-decode-note');
+  const controlsEl = document.getElementById('sc-crop-controls');
+  const infoEl = document.getElementById('sc-duration-info');
+  const saveBtn = document.getElementById('sc-btn-save');
+  const previewBtn = document.getElementById('sc-btn-preview');
+  if (nameInp) nameInp.value = baseName;
+  if (iconInp) iconInp.value = '🔊';
+  if (colorInp) colorInp.value = '#6366f1';
+  if (warnEl) warnEl.style.display = 'none';
+  if (noteEl) noteEl.style.display = 'none';
+  if (controlsEl) controlsEl.style.display = 'block';
+  if (infoEl) infoEl.textContent = 'Mendekode file audio...';
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ Memuat audio...'; }
+  if (previewBtn) previewBtn.disabled = true;
+
+  openModal('modal-sound-crop');
+
+  try {
+    const arr = await file.arrayBuffer();
+    if (seq !== soundCropState.decodeSeq) return;
+    const ctx = getSoundCropContext();
+    const decoded = await ctx.decodeAudioData(arr.slice(0));
+    if (seq !== soundCropState.decodeSeq) return;
+    soundCropState.isDecoding = false;
+    soundCropState.audioBuffer = decoded;
+    soundCropState.duration = decoded.duration;
+    soundCropState.peaks = computeWaveformPeaks(decoded, 140);
+    if (decoded.duration > 10) {
+      soundCropState.startSec = 0;
+      soundCropState.endSec = 10;
+      if (warnEl) warnEl.style.display = 'block';
+    } else {
+      soundCropState.startSec = 0;
+      soundCropState.endSec = decoded.duration;
+      if (warnEl) warnEl.style.display = 'none';
+    }
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Simpan ke Soundboard'; }
+    if (previewBtn) previewBtn.disabled = false;
+    syncCropInputs();
+  } catch {
+    if (seq !== soundCropState.decodeSeq) return;
+    soundCropState.isDecoding = false;
+    soundCropState.decodeFailed = true;
+    soundCropState.duration = 0;
+    if (controlsEl) controlsEl.style.display = 'none';
+    if (noteEl) noteEl.style.display = 'block';
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Simpan ke Soundboard'; }
+    if (previewBtn) previewBtn.disabled = true;
+  }
+}
+
+document.getElementById('soundboard-upload-input')?.addEventListener('change', (e) => {
   const file = e.target.files?.[0];
+  e.target.value = '';
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
+  openSoundCropModal(file);
+});
+
+document.getElementById('sc-start-range')?.addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  if (!Number.isFinite(val)) return;
+  stopCropPreview();
+  soundCropState.startSec = val;
+  if (soundCropState.endSec < val + 0.05) {
+    soundCropState.endSec = Math.min(soundCropState.duration, val + 0.05);
+  }
+  syncCropInputs();
+});
+
+document.getElementById('sc-end-range')?.addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  if (!Number.isFinite(val)) return;
+  stopCropPreview();
+  soundCropState.endSec = val;
+  if (soundCropState.startSec > val - 0.05) {
+    soundCropState.startSec = Math.max(0, val - 0.05);
+  }
+  syncCropInputs();
+});
+
+document.getElementById('sc-start-sec')?.addEventListener('input', (e) => {
+  if (e.target.value.trim() === '') return;
+  const val = parseFloat(e.target.value);
+  if (!Number.isFinite(val)) return;
+  stopCropPreview();
+  soundCropState.startSec = val;
+  if (soundCropState.endSec < val + 0.05) {
+    soundCropState.endSec = Math.min(soundCropState.duration, val + 0.05);
+  }
+  syncCropInputs('sc-start-sec');
+});
+['change', 'blur'].forEach(evName => {
+  document.getElementById('sc-start-sec')?.addEventListener(evName, () => syncCropInputs());
+});
+
+document.getElementById('sc-end-sec')?.addEventListener('input', (e) => {
+  if (e.target.value.trim() === '') return;
+  const val = parseFloat(e.target.value);
+  if (!Number.isFinite(val)) return;
+  stopCropPreview();
+  soundCropState.endSec = val;
+  if (soundCropState.startSec > val - 0.05) {
+    soundCropState.startSec = Math.max(0, val - 0.05);
+  }
+  syncCropInputs('sc-end-sec');
+});
+['change', 'blur'].forEach(evName => {
+  document.getElementById('sc-end-sec')?.addEventListener(evName, () => syncCropInputs());
+});
+
+document.getElementById('sc-quick-3')?.addEventListener('click', () => setCropRange(0, Math.min(3, soundCropState.duration)));
+document.getElementById('sc-quick-5')?.addEventListener('click', () => setCropRange(0, Math.min(5, soundCropState.duration)));
+document.getElementById('sc-quick-10')?.addEventListener('click', () => setCropRange(0, Math.min(10, soundCropState.duration)));
+document.getElementById('sc-quick-full')?.addEventListener('click', () => setCropRange(0, soundCropState.duration));
+document.getElementById('sc-btn-preview')?.addEventListener('click', startCropPreview);
+document.getElementById('sc-btn-stop')?.addEventListener('click', stopCropPreview);
+
+(() => {
+  const canvas = document.getElementById('sc-waveform');
+  if (!canvas) return;
+  const secFromEvent = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    return ratio * soundCropState.duration;
+  };
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!soundCropState.audioBuffer) return;
+    stopCropPreview();
+    const t = secFromEvent(ev);
+    const dStart = Math.abs(t - soundCropState.startSec);
+    const dEnd = Math.abs(t - soundCropState.endSec);
+    soundCropState.dragTarget = dStart <= dEnd ? 'start' : 'end';
+    canvas.setPointerCapture?.(ev.pointerId);
+    if (soundCropState.dragTarget === 'start') soundCropState.startSec = t;
+    else soundCropState.endSec = t;
+    syncCropInputs();
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!soundCropState.dragTarget || !soundCropState.audioBuffer) return;
+    const t = secFromEvent(ev);
+    if (soundCropState.dragTarget === 'start') {
+      soundCropState.startSec = Math.min(t, soundCropState.endSec - 0.05);
+    } else {
+      soundCropState.endSec = Math.max(t, soundCropState.startSec + 0.05);
+    }
+    syncCropInputs();
+  });
+  const endDrag = () => { soundCropState.dragTarget = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+})();
+
+document.getElementById('sc-btn-save')?.addEventListener('click', async () => {
+  const file = soundCropState.file;
+  if (!file || soundCropState.isDecoding) return;
+  stopCropPreview();
+  const btn = document.getElementById('sc-btn-save');
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+
+  try {
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    const name = document.getElementById('sc-name')?.value.trim() || baseName;
+    const icon = document.getElementById('sc-icon')?.value.trim() || '🔊';
+    const color = document.getElementById('sc-color')?.value || '#6366f1';
+
+    let uploadFilename = file.name;
+    let dataBase64 = '';
+    let finalDuration = soundCropState.duration;
+
+    const isUncropped = soundCropState.decodeFailed || !soundCropState.audioBuffer ||
+      (soundCropState.startSec <= 0.02 && soundCropState.endSec >= soundCropState.duration - 0.02);
+    const origExt = (file.name.match(/\.[^.]+$/)?.[0] || '').toLowerCase();
+    const serverAllowedOrig = ['.mp3', '.wav', '.ogg', '.webm'].includes(origExt);
+
+    if (isUncropped && serverAllowedOrig && file.size <= 8 * 1024 * 1024) {
+      dataBase64 = await readFileAsDataUrl(file);
+    } else if (soundCropState.audioBuffer) {
+      finalDuration = Math.max(0.05, soundCropState.endSec - soundCropState.startSec);
+      dataBase64 = encodeCroppedWavBase64(soundCropState.audioBuffer, soundCropState.startSec, soundCropState.endSec);
+      uploadFilename = `${baseName}_crop.wav`;
+    } else if (!serverAllowedOrig) {
+      throw new Error('Format audio tidak didukung. Gunakan file .mp3, .wav, .ogg, atau .webm.');
+    } else {
+      throw new Error('Ukuran file audio melebihi batas 8 MB dan tidak dapat di-crop di browser.');
+    }
+
     const res = await api('POST', '/api/soundboard/upload', {
-      name: file.name.replace(/\.[^.]+$/, ''),
-      filename: file.name,
-      dataBase64: reader.result
+      name,
+      icon,
+      color,
+      filename: uploadFilename,
+      dataBase64
     });
     if (res.success) {
       ttsSoundConfig = await api('GET', '/api/tts-sound/config');
       renderTtsTab();
-      toast(`Sound "${res.item.name}" berhasil di-upload!`, 'success');
+      closeModal('modal-sound-crop');
+      const durNote = finalDuration > 0 ? ` (${finalDuration.toFixed(1)} dtk)` : '';
+      toast(`Sound "${res.item.name}" berhasil ditambahkan${durNote}!`, 'success');
     } else {
       toast(res.error || 'Gagal upload audio', 'error');
     }
-  };
-  reader.readAsDataURL(file);
-  e.target.value = '';
+  } catch (err) {
+    toast(err.message || 'Gagal memproses audio', 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan ke Soundboard'; }
+  }
 });
 
 // ─── Batch B: Stream Widgets & Multi-Screen Overlay ───────
@@ -3721,7 +4236,7 @@ function renderStepFieldsHtml(step = {}) {
       `;
     case 'tts':
       return `
-        <input type="text" class="form-input" data-sfield="template" value="${esc(step.template || 'Halo {nickname}, terima kasih!')}" placeholder="Teks / {nickname}, {comment}, {giftname}" style="flex:2; min-width:180px;">
+        <input type="text" class="form-input" data-sfield="template" value="${esc(step.template || 'Terima kasih atas dukungannya!')}" placeholder="Teks / {nickname}, {comment}, {giftname}" style="flex:2; min-width:180px;">
         <select class="form-input" data-sfield="voice" style="flex:1; min-width:130px;">
           <option value="">Suara Default</option>
           ${voices.map(v => `<option value="${esc(v.id)}" ${v.id === step.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
@@ -5363,6 +5878,12 @@ document.getElementById('cmd-palette-input')?.addEventListener('keydown', (e) =>
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const cropModal = document.getElementById('modal-sound-crop');
+    if (cropModal && cropModal.style.display === 'flex') {
+      closeModal('modal-sound-crop');
+    }
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     const modal = document.getElementById('modal-cmd-palette');

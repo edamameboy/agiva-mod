@@ -2293,8 +2293,12 @@ app.delete('/api/games/:id/presets/:presetId', (req, res) => {
 
 // Scan running Windows desktop processes (for Keystroke target window picker)
 app.get('/api/windows', async (req, res) => {
-  const windows = await keystrokeDriver.scanRunningWindows();
-  res.json(windows);
+  try {
+    const windows = await keystrokeDriver.scanRunningWindows();
+    res.json(windows);
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 // ─── Test & Simulation Endpoints ──────────────────────────────────────────────
@@ -2519,7 +2523,9 @@ app.put('/api/tts-sound/config', (req, res) => {
 });
 
 app.get('/api/tts/stream', (req, res) => {
-  audioTtsDriver.streamTts(req.query || {}, res);
+  audioTtsDriver.streamTts(req.query || {}, res).catch(() => {
+    if (!res.headersSent) res.status(500).end();
+  });
 });
 
 app.get('/api/tts/voices', (req, res) => {
@@ -2864,10 +2870,14 @@ app.delete('/api/chatbot/command/:id', (req, res) => {
 });
 
 app.post('/api/chatbot/send', async (req, res) => {
-  const { text } = req.body || {};
-  if (!text) return res.status(400).json({ error: 'text required' });
-  const result = await chatbotDriver.sendMessage(text, { user: currentUsername || 'Streamer', nickname: currentUsername || 'Streamer' }, { tiktokConn: tiktokConnection, force: true });
-  res.json({ success: result.sent, ...result, state: chatbotDriver.getState() });
+  try {
+    const { text } = req.body || {};
+    if (!text) return res.status(400).json({ error: 'text required' });
+    const result = await chatbotDriver.sendMessage(text, { user: currentUsername || 'Streamer', nickname: currentUsername || 'Streamer' }, { tiktokConn: tiktokConnection, force: true });
+    res.json({ success: result.sent, ...result, state: chatbotDriver.getState() });
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.delete('/api/chatbot/logs', (req, res) => {
@@ -2905,7 +2915,7 @@ app.post('/api/overlay/screen/:id/test', (req, res) => {
     title: req.body.title || `⚡ Tes Alert Screen ${screenId}`,
     subtitle: req.body.subtitle || 'Agiva Multi-Screen Overlay Ready!',
     mediaUrl: req.body.mediaUrl || '',
-    soundUrl: req.body.soundUrl || '/sounds/coin_jackpot.wav',
+    soundUrl: req.body.soundUrl || '',
     durationMs: req.body.durationMs || 4000
   });
   res.json({ success: true, alert });
@@ -3023,18 +3033,22 @@ app.delete('/api/actions/:id', (req, res) => {
 });
 
 app.post('/api/actions/:id/test', async (req, res) => {
-  const ok = await actionEngine.executeAction(req.params.id, {
-    user: req.body?.user || 'StreamerTest',
-    nickname: req.body?.nickname || req.body?.user || 'StreamerTest',
-    giftName: req.body?.giftName || 'Galaxy',
-    coins: req.body?.coins || 1000,
-    repeatCount: req.body?.repeatCount || 1,
-    amount: req.body?.amount || 50000,
-    comment: req.body?.comment || 'Tes Action!',
-    source: 'action_test'
-  });
-  if (!ok) return res.status(404).json({ error: 'Action not found or Master Switch OFF' });
-  res.json({ success: true });
+  try {
+    const ok = await actionEngine.executeAction(req.params.id, {
+      user: req.body?.user || 'StreamerTest',
+      nickname: req.body?.nickname || req.body?.user || 'StreamerTest',
+      giftName: req.body?.giftName || 'Galaxy',
+      coins: req.body?.coins || 1000,
+      repeatCount: req.body?.repeatCount || 1,
+      amount: req.body?.amount || 50000,
+      comment: req.body?.comment || 'Tes Action!',
+      source: 'action_test'
+    });
+    if (!ok) return res.status(404).json({ error: 'Action not found or Master Switch OFF' });
+    res.json({ success: true });
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.post('/api/actions/import', (req, res) => {
@@ -3304,21 +3318,35 @@ app.post('/api/settings/presets-folder', (req, res) => {
 
 // Dialog to select folder (Electron)
 app.post('/api/dialog/select-folder', async (req, res) => {
-  if (global.agivaElectronBridge && typeof global.agivaElectronBridge.selectFolder === 'function') {
-    const result = await global.agivaElectronBridge.selectFolder(req.body?.defaultPath);
-    return res.json({ success: true, ...result, mode: 'electron' });
+  try {
+    if (global.agivaElectronBridge && typeof global.agivaElectronBridge.selectFolder === 'function') {
+      const result = await global.agivaElectronBridge.selectFolder(req.body?.defaultPath);
+      return res.json({ success: true, ...result, mode: 'electron' });
+    }
+    res.json({ success: false, mode: 'web', error: 'Dialog folder hanya aktif saat aplikasi dijalankan via Desktop/Portable.' });
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
   }
-  res.json({ success: false, mode: 'web', error: 'Dialog folder hanya aktif saat aplikasi dijalankan via Desktop/Portable.' });
 });
 
 app.post('/api/open-external', (req, res) => {
   const { url } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url is required' });
+  let safeUrl = '';
+  try {
+    const parsed = new URL(String(url));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return res.status(400).json({ error: 'URL harus menggunakan protokol http:// atau https://' });
+    }
+    safeUrl = parsed.toString();
+  } catch {
+    return res.status(400).json({ error: 'URL harus menggunakan protokol http:// atau https://' });
+  }
   if (global.agivaElectronBridge && typeof global.agivaElectronBridge.openExternal === 'function') {
-    const opened = global.agivaElectronBridge.openExternal(url);
+    const opened = global.agivaElectronBridge.openExternal(safeUrl);
     return res.json({ success: true, opened, mode: 'electron' });
   }
-  res.json({ success: true, opened: false, mode: 'browser', url });
+  res.json({ success: true, opened: false, mode: 'browser', url: safeUrl });
 });
 
 // ─── Phase 4: Event API (:21213) Example Script Downloads ────────────────────
@@ -3365,10 +3393,14 @@ app.get('/api/spotify/callback', async (req, res) => {
 });
 
 app.post('/api/spotify/request', async (req, res) => {
-  const { query, user = 'Streamer', force = true } = req.body || {};
-  const result = await spotifyDriver.requestSong(query, { uniqueId: user, nickname: user, isModerator: true }, { pointsManager, force: Boolean(force) });
-  if (!result.ok) return res.status(400).json({ success: false, error: result.error });
-  res.json({ success: true, ...result, state: spotifyDriver.getState() });
+  try {
+    const { query, user = 'Streamer', force = true } = req.body || {};
+    const result = await spotifyDriver.requestSong(query, { uniqueId: user, nickname: user, isModerator: true }, { pointsManager, force: Boolean(force) });
+    if (!result.ok) return res.status(400).json({ success: false, error: result.error });
+    res.json({ success: true, ...result, state: spotifyDriver.getState() });
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.post('/api/spotify/skip', (req, res, next) => {
@@ -3438,15 +3470,19 @@ app.put('/api/integrations/ifttt', (req, res) => {
 });
 
 app.post('/api/integrations/ifttt/trigger', async (req, res) => {
-  const { presetId, vars = {} } = req.body || {};
-  const result = await voicemodDriver.triggerIftttPreset(presetId, {
-    user: 'Sultan_Agiva',
-    giftName: 'Universe',
-    coins: 34999,
-    amount: 100000,
-    ...vars
-  });
-  res.json({ success: result.ok, ...result });
+  try {
+    const { presetId, vars = {} } = req.body || {};
+    const result = await voicemodDriver.triggerIftttPreset(presetId, {
+      user: 'Sultan_Agiva',
+      giftName: 'Universe',
+      coins: 34999,
+      amount: 100000,
+      ...vars
+    });
+    res.json({ success: result.ok, ...result });
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.get('/api/streamdeck/profile.json', (req, res) => {
@@ -3771,7 +3807,7 @@ app.post('/api/backup/import', (req, res) => {
       chatbotDriver.updateConfig(bundle.chatbotConfig);
     }
     if (bundle.intervalsData && typeof bundle.intervalsData === 'object') {
-      if (bundle.intervalsData.settings) intervalScheduler.updateSettings(bundle.intervalsData.settings);
+      intervalScheduler.importState(bundle.intervalsData);
     }
     if (bundle.hotkeysConfig && typeof bundle.hotkeysConfig === 'object') {
       hotkeysConfig = { ...hotkeysConfig, ...bundle.hotkeysConfig };
@@ -3842,8 +3878,6 @@ httpServer.listen(DASHBOARD_PORT, () => {
 });
 
 function flushPendingStores() {
-  try { relayClientDriver?.stop(); } catch {}
-  try { intervalScheduler?.destroy(); } catch {}
   try { widgetManager.flushSaveSync(); } catch {}
   try { sessionStore.flushSaveSync(); } catch {}
   try { actionEngine?.flushSaveSync(); } catch {}
@@ -3854,12 +3888,17 @@ function flushPendingStores() {
   try { streamerBotDriver?.flushSaveSync(); } catch {}
   try { voicemodDriver?.flushSaveSync(); } catch {}
 }
-process.on('beforeExit', flushPendingStores);
-process.on('SIGINT', () => {
+function shutdownServices() {
+  try { relayClientDriver?.stop(); } catch {}
+  try { intervalScheduler?.destroy(); } catch {}
   flushPendingStores();
+}
+process.on('beforeExit', shutdownServices);
+process.on('SIGINT', () => {
+  shutdownServices();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
-  flushPendingStores();
+  shutdownServices();
   process.exit(0);
 });
