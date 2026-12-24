@@ -289,7 +289,7 @@ class VoicemodDriver {
           method: preset.method || 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'User-Agent': 'agiva-mod/1.7.13'
+            'User-Agent': 'agiva-mod/1.7.14'
           },
           timeout: 5000
         }, (res) => {

@@ -1,6 +1,6 @@
 {
   "name": "tiktok-live-bridge",
-  "version": "1.7.13",
+  "version": "1.7.14",
   "description": "TikTok Live bridge server for game mods",
   "main": "src/main.js",
   "repository": {
