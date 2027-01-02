@@ -160,6 +160,7 @@ class CompatBridgeServer {
         try { ws.send(msg.toString()); } catch {}
       });
       ws.on('close', () => this.wsClients.delete(ws));
+      ws.on('error', () => {});
     });
 
     this.wsHttp.on('error', (err) => {
@@ -187,6 +188,7 @@ class CompatBridgeServer {
       // Emit both standard JSON and Socket.IO-style frame `42["state","connected"]`
       try { ws.send(JSON.stringify({ event: 'state', data: 'connected' })); } catch {}
       ws.on('close', () => this.sioClients.delete(ws));
+      ws.on('error', () => {});
     });
 
     this.sioHttp.on('error', (err) => {
@@ -214,8 +216,24 @@ class CompatBridgeServer {
       }
 
       let rawBody = '';
-      req.on('data', chunk => { rawBody += chunk.toString(); });
+      let bodyBytes = 0;
+      let aborted = false;
+      req.on('data', chunk => {
+        if (aborted) return;
+        bodyBytes += chunk.length;
+        if (bodyBytes > 1024 * 1024) {
+          aborted = true;
+          rawBody = '';
+          res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (maksimal 1 MB).' }));
+          setTimeout(() => { try { req.destroy(); } catch {} }, 50).unref();
+          return;
+        }
+        rawBody += chunk.toString();
+      });
+      req.on('error', () => { aborted = true; });
       req.on('end', () => {
+        if (aborted) return;
         let body = {};
         if (rawBody) {
           try { body = JSON.parse(rawBody); } catch {}
@@ -334,6 +352,7 @@ class CompatBridgeServer {
       });
 
       ws.on('close', () => this.tfClients.delete(ws));
+      ws.on('error', () => {});
     });
 
     this.tfHttp.on('error', (err) => {
@@ -353,18 +372,19 @@ class CompatBridgeServer {
   broadcastEvent(eventType, data) {
     if (!this.config.enabled) return;
     const payload = JSON.stringify({ event: eventType, type: eventType, data, timestamp: Date.now() });
+    const maxBuf = 2 * 1024 * 1024;
     for (const c of this.wsClients) {
-      if (c.readyState === WebSocket.OPEN) {
+      if (c.readyState === WebSocket.OPEN && c.bufferedAmount < maxBuf) {
         try { c.send(payload); } catch {}
       }
     }
     for (const c of this.sioClients) {
-      if (c.readyState === WebSocket.OPEN) {
+      if (c.readyState === WebSocket.OPEN && c.bufferedAmount < maxBuf) {
         try { c.send(payload); } catch {}
       }
     }
     for (const c of this.tfClients) {
-      if (c.readyState === WebSocket.OPEN) {
+      if (c.readyState === WebSocket.OPEN && c.bufferedAmount < maxBuf) {
         try { c.send(payload); } catch {}
       }
     }

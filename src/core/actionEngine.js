@@ -318,13 +318,13 @@ class ActionEngine {
           }
           case 'webhook': {
             if (switches.webhook && this.webhook) {
-              await this.webhook.emit({
+              Promise.resolve(this.webhook.emit({
                 type: 'action',
                 actionId: action.id,
                 actionName: action.name,
                 vars,
                 custom: step.payload || {}
-              }).catch(() => {});
+              })).catch(() => {});
             }
             break;
           }
@@ -338,6 +338,7 @@ class ActionEngine {
 
   _matchesEventRule(ev, eventType, vars, userMeta) {
     if (!ev.enabled || ev.eventType !== eventType) return false;
+    if (!Array.isArray(ev.actionIds) || ev.actionIds.length === 0) return false;
     if (!this.effectMap.checkUserPermission(userMeta, ev)) return false;
 
     if (eventType === 'gift') {
@@ -368,12 +369,23 @@ class ActionEngine {
 
   dispatchEvent(eventType, vars = {}, userMeta = {}) {
     if (!this.effectMap.masterSwitches.all) return 0;
+    const trackedEffects = vars && vars._dispatchedGameEffects instanceof Set ? vars._dispatchedGameEffects : null;
+    const cleanVars = trackedEffects ? { ...vars } : vars;
+    if (trackedEffects) delete cleanVars._dispatchedGameEffects;
     let triggeredCount = 0;
     for (const ev of this.data.events) {
-      if (!this._matchesEventRule(ev, eventType, vars, userMeta)) continue;
+      if (!this._matchesEventRule(ev, eventType, cleanVars, userMeta)) continue;
       for (const actionId of ev.actionIds || []) {
+        if (trackedEffects) {
+          const actionObj = this.data.actions.find(a => a.id === actionId);
+          for (const step of actionObj?.steps || []) {
+            if (step && step.type === 'game_effect' && step.effectId && step.effectId !== '__none__') {
+              trackedEffects.add(step.effectId);
+            }
+          }
+        }
         triggeredCount++;
-        this.executeAction(actionId, { ...vars, source: `event:${eventType}` }).catch(() => {});
+        this.executeAction(actionId, { ...cleanVars, source: `event:${eventType}` }).catch(() => {});
       }
     }
     return triggeredCount;

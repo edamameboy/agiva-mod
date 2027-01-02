@@ -347,8 +347,12 @@ class RelayClientDriver {
   forwardBroadcast(data) {
     if (!this.isConnected || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (!data || typeof data !== 'object') return;
-    // Never forward internal updater or sensitive integration broadcasts to public overlay hub
-    if (['update_progress', 'update_ready', 'update_error', 'update_available', 'integrations_update'].includes(data.type)) {
+    // Never forward internal updater, sensitive integration, or dashboard-only broadcasts to public overlay hub
+    if ([
+      'update_progress', 'update_ready', 'update_error', 'update_available', 'integrations_update',
+      'points_update', 'actions_updated', 'chatbot_update', 'intervals_update',
+      'obs_status', 'compat_ports', 'games_updated', 'game_switched'
+    ].includes(data.type)) {
       return;
     }
     this._sendHub({
@@ -359,6 +363,7 @@ class RelayClientDriver {
 
   _sendHub(payload) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (payload?.type === 'broadcast' && this.ws.bufferedAmount > 2 * 1024 * 1024) return;
     try {
       this.ws.send(JSON.stringify(payload));
     } catch {}

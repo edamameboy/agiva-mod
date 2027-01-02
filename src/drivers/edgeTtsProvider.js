@@ -40,7 +40,35 @@ const LANG_TO_DEFAULT_EDGE_VOICE = {
   'ko-KR': 'ko-KR-SunHiNeural'
 };
 
+const EDGE_403_COOLDOWN_MS = 10 * 60 * 1000;
+const EDGE_ERR_COOLDOWN_MS = 60 * 1000;
+
 let clockSkewMs = 0;
+let edgeDisabledUntil = 0;
+let lastErrorReason = '';
+let succeededOnce = false;
+
+function isCircuitOpen() {
+  return Date.now() < edgeDisabledUntil;
+}
+
+function hasSucceededOnce() {
+  return succeededOnce;
+}
+
+function resetCircuit() {
+  edgeDisabledUntil = 0;
+  lastErrorReason = '';
+}
+
+function getHealth() {
+  return {
+    circuitOpen: isCircuitOpen(),
+    cooldownRemainingMs: Math.max(0, edgeDisabledUntil - Date.now()),
+    succeededOnce,
+    lastErrorReason
+  };
+}
 
 /**
  * Compute Sec-MS-GEC token using BigInt (avoids IEEE-754 precision loss on 100ns ticks).
@@ -139,13 +167,18 @@ function synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs }) {
     }, timeoutMs);
 
     ws.on('unexpected-response', (_req, res) => {
+      const prevSkew = clockSkewMs;
       if (res?.headers?.date) {
         const serverMs = new Date(res.headers.date).getTime();
         if (Number.isFinite(serverMs)) {
           clockSkewMs = serverMs - Date.now();
         }
       }
-      fail(new Error(`Edge TTS HTTP ${res?.statusCode || 403}`));
+      const statusCode = res?.statusCode || 403;
+      const err = new Error(`Edge TTS HTTP ${statusCode}`);
+      err.statusCode = statusCode;
+      err.skewShifted = Math.abs(clockSkewMs - prevSkew) > 10000;
+      fail(err);
     });
 
     ws.on('open', () => {
@@ -215,22 +248,45 @@ function synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs }) {
   });
 }
 
-async function synthesize({ text, voice = 'id-ID-GadisNeural', rate = 1.0, pitch = 1.0, timeoutMs = 5500 }) {
+async function synthesize({ text, voice = 'id-ID-GadisNeural', rate = 1.0, pitch = 1.0, timeoutMs = 2500, respectCircuit = false }) {
+  if (respectCircuit && isCircuitOpen()) {
+    throw new Error('Edge TTS circuit open');
+  }
   let lastErr = null;
+  let tripped403 = false;
   for (const endpoint of EDGE_ENDPOINTS) {
     try {
-      return await synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs });
+      const buf = await synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs });
+      succeededOnce = true;
+      edgeDisabledUntil = 0;
+      lastErrorReason = '';
+      return buf;
     } catch (err) {
       lastErr = err;
-      // Retry once if HTTP 403 updated clockSkewMs
-      if (String(err.message).includes('403')) {
+      const is403 = err?.statusCode === 403 || String(err?.message).includes('403');
+      // Retry the same endpoint on HTTP 403 ONLY if server Date shifted clockSkewMs significantly
+      if (is403 && err?.skewShifted) {
         try {
-          return await synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs });
+          const buf = await synthesizeOnce(endpoint, { text, voice, rate, pitch, timeoutMs });
+          succeededOnce = true;
+          edgeDisabledUntil = 0;
+          lastErrorReason = '';
+          return buf;
         } catch (retryErr) {
           lastErr = retryErr;
         }
       }
+      if (is403 || lastErr?.statusCode === 403 || String(lastErr?.message).includes('403')) {
+        edgeDisabledUntil = Date.now() + EDGE_403_COOLDOWN_MS;
+        lastErrorReason = lastErr?.message || 'Edge TTS HTTP 403';
+        tripped403 = true;
+        break;
+      }
     }
+  }
+  if (!tripped403) {
+    edgeDisabledUntil = Date.now() + EDGE_ERR_COOLDOWN_MS;
+    lastErrorReason = lastErr?.message || 'Edge TTS failed';
   }
   throw lastErr || new Error('Edge TTS failed');
 }
@@ -239,5 +295,9 @@ module.exports = {
   EDGE_VOICES,
   LANG_TO_DEFAULT_EDGE_VOICE,
   generateSecMsGec,
-  synthesize
+  synthesize,
+  isCircuitOpen,
+  hasSucceededOnce,
+  resetCircuit,
+  getHealth
 };

@@ -308,7 +308,8 @@
           <div class="ccb-actions">
             <button type="button" class="btn-sm" id="btn-cfg-add-effect">+ Buat Efek Baru</button>
             <button type="button" class="btn-sm danger" id="btn-delete-preset" title="Hapus Preset Ini">🗑️ Hapus Preset</button>
-            <button type="button" class="btn-primary" id="btn-save-config">💾 Save Preset Config</button>
+            <span class="autosave-status-pill" id="config-autosave-status" title="Perubahan konfigurasi disimpan otomatis">✓ Auto-Save Aktif</span>
+            <button type="button" class="btn-primary" id="btn-save-config">💾 Simpan Sekarang</button>
           </div>
         </div>
 
@@ -348,6 +349,7 @@
                     <label class="form-label" for="rule-event-type">Event Trigger</label>
                     <select id="rule-event-type" class="form-input">
                       <option value="gift">🎁 Gift TikTok</option>
+                      <option value="coin_range">💎 Coin Range (Fallback)</option>
                       <option value="follow">👤 Follow</option>
                       <option value="subscribe">⭐ Subscribe / Superfan</option>
                       <option value="like">❤️ Tap-Tap Likes</option>
@@ -368,6 +370,7 @@
                     <div class="input-row">
                       <input type="text" id="rule-gift-id" class="form-input" placeholder="Gift ID (opsional)">
                       <input type="number" id="rule-min-coins" class="form-input" placeholder="Min Koin" value="0" min="0">
+                      <input type="number" id="rule-max-coins" class="form-input" placeholder="Max Koin (0=∞)" value="0" min="0">
                       <input type="number" id="rule-min-amount" class="form-input" placeholder="Min Donasi Rp" value="0" min="0">
                     </div>
                   </div>
@@ -380,8 +383,10 @@
                         <option value="follower">Follower</option>
                         <option value="subscriber">Subscriber</option>
                         <option value="moderator">Moderator</option>
+                        <option value="min_gifter">Min. Gifter</option>
                         <option value="specific_users">Specific Users</option>
                       </select>
+                      <input type="number" id="rule-min-gifter" class="form-input" placeholder="Min Lv" value="1" min="0" title="Min. Gifter Level" style="max-width:75px">
                       <input type="number" id="rule-cooldown" class="form-input" placeholder="CD (s)" value="0" min="0" style="max-width:85px">
                     </div>
                   </div>
@@ -1255,10 +1260,10 @@
                   <label class="form-label" for="screen-config-select">Pilih Screen</label>
                   <select id="screen-config-select" class="form-input">
                     <option value="1">Screen 1 (Utama)</option>
-                    <option value="2">Screen 2 (Pojok Kanan)</option>
-                    <option value="3">Screen 3 (Pojok Kiri)</option>
-                    <option value="4">Screen 4 (Bawah / Meme)</option>
-                    <option value="5">Screen 5 (Full Screen Jumpscare)</option>
+                    <option value="2">Screen 2 (Meme / Video)</option>
+                    <option value="3">Screen 3 (Sound / TTS)</option>
+                    <option value="4">Screen 4 (Khusus Sultan)</option>
+                    <option value="5">Screen 5 (Jumpscare / Overlay)</option>
                   </select>
                 </div>
                 <div>
@@ -2805,7 +2810,7 @@
   </div>
 
   <!-- MODAL 6: Media Library Manager -->
-  <div class="modal-backdrop" id="modal-media-library" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-media-title">
+  <div class="modal-backdrop" id="modal-media-library" style="display:none; z-index:1100;" role="dialog" aria-modal="true" aria-labelledby="modal-media-title">
     <div class="modal-card modal-card-lg">
       <div class="modal-header">
         <span id="modal-media-title">🗂️ Media Library (GIF, Gambar, Video, Audio Overlay)</span>

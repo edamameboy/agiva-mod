@@ -251,12 +251,13 @@ const DEFAULT_WIDGETS_STATE = {
     mode: 'snow', // 'snow' | 'sakura' | 'confetti' | 'matrix'
     density: 45
   },
+  screensCenteredV1: true,
   screens: {
-    1: { name: 'Screen 1 (Utama / Tengah)', position: 'center', defaultDurationMs: 4000, maxQueueLength: 10 },
-    2: { name: 'Screen 2 (Pojok Kanan Atas)', position: 'top-right', defaultDurationMs: 4000, maxQueueLength: 10 },
-    3: { name: 'Screen 3 (Pojok Kiri Atas)', position: 'top-left', defaultDurationMs: 4000, maxQueueLength: 10 },
-    4: { name: 'Screen 4 (Bawah / Memes)', position: 'bottom', defaultDurationMs: 5000, maxQueueLength: 10 },
-    5: { name: 'Screen 5 (Full Screen Jumpscare)', position: 'fullscreen', defaultDurationMs: 3500, maxQueueLength: 10 }
+    1: { name: 'Screen 1 (Utama)', position: 'center', defaultDurationMs: 4000, maxQueueLength: 10 },
+    2: { name: 'Screen 2 (Meme / Video)', position: 'center', defaultDurationMs: 4000, maxQueueLength: 10 },
+    3: { name: 'Screen 3 (Sound / TTS)', position: 'center', defaultDurationMs: 4000, maxQueueLength: 10 },
+    4: { name: 'Screen 4 (Khusus Sultan)', position: 'center', defaultDurationMs: 5000, maxQueueLength: 10 },
+    5: { name: 'Screen 5 (Jumpscare / Overlay)', position: 'center', defaultDurationMs: 3500, maxQueueLength: 10 }
   },
   theme: {
     pack: 'default',
@@ -288,11 +289,138 @@ class WidgetManager {
     this._saveTimer = null;
     this._dirty = false;
     this._isWriting = false;
+    this._broadcastTimer = null;
+    this._pendingBroadcastKeys = new Set();
+    this._broadcastThrottleMs = 120;
 
     this.loadConfig();
 
     // 1-second tick for Subathon Timer & Poll countdown
     this.tickInterval = setInterval(() => this._onTick(), 1000);
+  }
+
+  _applySavedState(saved = {}) {
+    if (!saved || typeof saved !== 'object') return false;
+    const cleanSaved = { ...saved };
+    delete cleanSaved.leaderboard;
+    delete cleanSaved.likeathonLeaderboard;
+    delete cleanSaved.likeHistory;
+    delete cleanSaved.giftHistory;
+    delete cleanSaved.coinMatchLeaderboard;
+
+    const mergedGoals = { ...DEFAULT_WIDGETS_STATE.goals };
+    for (const [k, v] of Object.entries(cleanSaved.goals || {})) {
+      mergedGoals[k] = { ...(DEFAULT_WIDGETS_STATE.goals[k] || {}), ...(v || {}) };
+    }
+    const mergedScreens = { ...DEFAULT_WIDGETS_STATE.screens };
+    for (const [k, v] of Object.entries(cleanSaved.screens || {})) {
+      mergedScreens[k] = { ...(DEFAULT_WIDGETS_STATE.screens[k] || {}), ...(v || {}) };
+    }
+    const needsScreenCenterMigration = !cleanSaved.screensCenteredV1;
+    if (needsScreenCenterMigration) {
+      for (const k of Object.keys(mergedScreens)) {
+        mergedScreens[k] = { ...mergedScreens[k], position: 'center' };
+      }
+    }
+    this.state = {
+      ...DEFAULT_WIDGETS_STATE,
+      ...cleanSaved,
+      screensCenteredV1: true,
+      timer: {
+        ...DEFAULT_WIDGETS_STATE.timer,
+        ...(cleanSaved.timer || {}),
+        autoAdd: { ...DEFAULT_WIDGETS_STATE.timer.autoAdd, ...(cleanSaved.timer?.autoAdd || {}) },
+        isRunning: false
+      },
+      wheel: { ...DEFAULT_WIDGETS_STATE.wheel, ...(cleanSaved.wheel || {}), isSpinning: false },
+      goals: mergedGoals,
+      counter: { ...DEFAULT_WIDGETS_STATE.counter, ...(cleanSaved.counter || {}) },
+      poll: { ...DEFAULT_WIDGETS_STATE.poll, ...(cleanSaved.poll || {}), active: false },
+      giveaway: { ...DEFAULT_WIDGETS_STATE.giveaway, ...(cleanSaved.giveaway || {}) },
+      lastX: { ...DEFAULT_WIDGETS_STATE.lastX, ...(cleanSaved.lastX || {}) },
+      records: { ...DEFAULT_WIDGETS_STATE.records, ...(cleanSaved.records || {}) },
+      giftGallery: {
+        style: { ...DEFAULT_WIDGETS_STATE.giftGallery.style, ...(cleanSaved.giftGallery?.style || {}) },
+        items: (Array.isArray(cleanSaved.giftGallery?.items)
+          ? cleanSaved.giftGallery.items
+          : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftGallery.items))
+        ).map((it, idx) => this._normalizeGalleryItem(it, idx))
+      },
+      giftCounters: Array.isArray(cleanSaved.giftCounters) && cleanSaved.giftCounters.length > 0
+        ? cleanSaved.giftCounters
+        : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftCounters)),
+      giftBattle: {
+        ...DEFAULT_WIDGETS_STATE.giftBattle,
+        ...(cleanSaved.giftBattle || {}),
+        left: { ...DEFAULT_WIDGETS_STATE.giftBattle.left, ...(cleanSaved.giftBattle?.left || {}) },
+        right: { ...DEFAULT_WIDGETS_STATE.giftBattle.right, ...(cleanSaved.giftBattle?.right || {}) },
+        active: false
+      },
+      coinMatch: { ...DEFAULT_WIDGETS_STATE.coinMatch, ...(cleanSaved.coinMatch || {}), active: false },
+      likeathon: {
+        ...DEFAULT_WIDGETS_STATE.likeathon,
+        ...(cleanSaved.likeathon || {}),
+        scores: { ...(cleanSaved.likeathon?.scores || {}) },
+        avatars: { ...(cleanSaved.likeathon?.avatars || {}) },
+        style: { ...DEFAULT_WIDGETS_STATE.likeathon.style, ...(cleanSaved.likeathon?.style || {}) },
+        active: Boolean(cleanSaved.likeathon?.active)
+      },
+      topGifter: {
+        ...DEFAULT_WIDGETS_STATE.topGifter,
+        ...(cleanSaved.topGifter || {}),
+        dataSource: ['realtime', '7d', '14d', '30d', 'month'].includes(cleanSaved.topGifter?.dataSource) ? cleanSaved.topGifter.dataSource : 'realtime',
+        style: { ...DEFAULT_WIDGETS_STATE.topGifter.style, ...(cleanSaved.topGifter?.style || {}) },
+        giftHistoryStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.giftHistoryStyle, ...(cleanSaved.topGifter?.giftHistoryStyle || {}) },
+        runningGifterStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.runningGifterStyle, ...(cleanSaved.topGifter?.runningGifterStyle || {}) },
+        daily: cleanSaved.topGifter?.daily && typeof cleanSaved.topGifter.daily === 'object' ? cleanSaved.topGifter.daily : {}
+      },
+      coinJar: { ...DEFAULT_WIDGETS_STATE.coinJar, ...(cleanSaved.coinJar || {}) },
+      streamBuddies: { ...DEFAULT_WIDGETS_STATE.streamBuddies, ...(cleanSaved.streamBuddies || {}) },
+      penaltyBattle: { ...DEFAULT_WIDGETS_STATE.penaltyBattle, ...(cleanSaved.penaltyBattle || {}) },
+      socials: {
+        ...DEFAULT_WIDGETS_STATE.socials,
+        ...(cleanSaved.socials || {}),
+        items: Array.isArray(cleanSaved.socials?.items) && cleanSaved.socials.items.length > 0
+          ? cleanSaved.socials.items
+          : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.socials.items))
+      },
+      seasonalFx: { ...DEFAULT_WIDGETS_STATE.seasonalFx, ...(cleanSaved.seasonalFx || {}) },
+      screens: mergedScreens,
+      theme: { ...DEFAULT_WIDGETS_STATE.theme, ...(cleanSaved.theme || {}) }
+    };
+    return needsScreenCenterMigration;
+  }
+
+  importState(saved = {}) {
+    if (!saved || typeof saved !== 'object') return this.getState();
+    this._applySavedState(saved);
+    this.saveConfig();
+    this._broadcastState('all', { immediate: true });
+    return this.getState();
+  }
+
+  invalidateGiftMetaCache() {
+    this._giftMetaMap = null;
+  }
+
+  destroy() {
+    if (this.tickInterval) {
+      clearInterval(this.tickInterval);
+      this.tickInterval = null;
+    }
+    if (this._broadcastTimer) {
+      clearTimeout(this._broadcastTimer);
+      this._broadcastTimer = null;
+    }
+    this._pendingBroadcastKeys.clear();
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    if (this.pollTimeout) {
+      clearTimeout(this.pollTimeout);
+      this.pollTimeout = null;
+    }
   }
 
   loadConfig() {
@@ -301,78 +429,10 @@ class WidgetManager {
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (fs.existsSync(WIDGETS_CONFIG_PATH)) {
         const saved = JSON.parse(fs.readFileSync(WIDGETS_CONFIG_PATH, 'utf8'));
-        const mergedGoals = { ...DEFAULT_WIDGETS_STATE.goals };
-        for (const [k, v] of Object.entries(saved.goals || {})) {
-          mergedGoals[k] = { ...(DEFAULT_WIDGETS_STATE.goals[k] || {}), ...(v || {}) };
+        const needsScreenCenterMigration = this._applySavedState(saved);
+        if (needsScreenCenterMigration) {
+          this.saveConfig();
         }
-        const mergedScreens = { ...DEFAULT_WIDGETS_STATE.screens };
-        for (const [k, v] of Object.entries(saved.screens || {})) {
-          mergedScreens[k] = { ...(DEFAULT_WIDGETS_STATE.screens[k] || {}), ...(v || {}) };
-        }
-        this.state = {
-          ...DEFAULT_WIDGETS_STATE,
-          ...saved,
-          timer: {
-            ...DEFAULT_WIDGETS_STATE.timer,
-            ...(saved.timer || {}),
-            autoAdd: { ...DEFAULT_WIDGETS_STATE.timer.autoAdd, ...(saved.timer?.autoAdd || {}) },
-            isRunning: false
-          },
-          wheel: { ...DEFAULT_WIDGETS_STATE.wheel, ...(saved.wheel || {}), isSpinning: false },
-          goals: mergedGoals,
-          counter: { ...DEFAULT_WIDGETS_STATE.counter, ...(saved.counter || {}) },
-          poll: { ...DEFAULT_WIDGETS_STATE.poll, ...(saved.poll || {}), active: false },
-          giveaway: { ...DEFAULT_WIDGETS_STATE.giveaway, ...(saved.giveaway || {}) },
-          lastX: { ...DEFAULT_WIDGETS_STATE.lastX, ...(saved.lastX || {}) },
-          records: { ...DEFAULT_WIDGETS_STATE.records, ...(saved.records || {}) },
-          giftGallery: {
-            style: { ...DEFAULT_WIDGETS_STATE.giftGallery.style, ...(saved.giftGallery?.style || {}) },
-            items: (Array.isArray(saved.giftGallery?.items)
-              ? saved.giftGallery.items
-              : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftGallery.items))
-            ).map((it, idx) => this._normalizeGalleryItem(it, idx))
-          },
-          giftCounters: Array.isArray(saved.giftCounters) && saved.giftCounters.length > 0
-            ? saved.giftCounters
-            : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.giftCounters)),
-          giftBattle: {
-            ...DEFAULT_WIDGETS_STATE.giftBattle,
-            ...(saved.giftBattle || {}),
-            left: { ...DEFAULT_WIDGETS_STATE.giftBattle.left, ...(saved.giftBattle?.left || {}) },
-            right: { ...DEFAULT_WIDGETS_STATE.giftBattle.right, ...(saved.giftBattle?.right || {}) },
-            active: false
-          },
-          coinMatch: { ...DEFAULT_WIDGETS_STATE.coinMatch, ...(saved.coinMatch || {}), active: false },
-          likeathon: {
-            ...DEFAULT_WIDGETS_STATE.likeathon,
-            ...(saved.likeathon || {}),
-            avatars: { ...(saved.likeathon?.avatars || {}) },
-            style: { ...DEFAULT_WIDGETS_STATE.likeathon.style, ...(saved.likeathon?.style || {}) },
-            active: Boolean(saved.likeathon?.active)
-          },
-          topGifter: {
-            ...DEFAULT_WIDGETS_STATE.topGifter,
-            ...(saved.topGifter || {}),
-            dataSource: ['realtime', '7d', '14d', '30d', 'month'].includes(saved.topGifter?.dataSource) ? saved.topGifter.dataSource : 'realtime',
-            style: { ...DEFAULT_WIDGETS_STATE.topGifter.style, ...(saved.topGifter?.style || {}) },
-            giftHistoryStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.giftHistoryStyle, ...(saved.topGifter?.giftHistoryStyle || {}) },
-            runningGifterStyle: { ...DEFAULT_WIDGETS_STATE.topGifter.runningGifterStyle, ...(saved.topGifter?.runningGifterStyle || {}) },
-            daily: saved.topGifter?.daily && typeof saved.topGifter.daily === 'object' ? saved.topGifter.daily : {}
-          },
-          coinJar: { ...DEFAULT_WIDGETS_STATE.coinJar, ...(saved.coinJar || {}) },
-          streamBuddies: { ...DEFAULT_WIDGETS_STATE.streamBuddies, ...(saved.streamBuddies || {}) },
-          penaltyBattle: { ...DEFAULT_WIDGETS_STATE.penaltyBattle, ...(saved.penaltyBattle || {}) },
-          socials: {
-            ...DEFAULT_WIDGETS_STATE.socials,
-            ...(saved.socials || {}),
-            items: Array.isArray(saved.socials?.items) && saved.socials.items.length > 0
-              ? saved.socials.items
-              : JSON.parse(JSON.stringify(DEFAULT_WIDGETS_STATE.socials.items))
-          },
-          seasonalFx: { ...DEFAULT_WIDGETS_STATE.seasonalFx, ...(saved.seasonalFx || {}) },
-          screens: mergedScreens,
-          theme: { ...DEFAULT_WIDGETS_STATE.theme, ...(saved.theme || {}) }
-        };
       } else {
         this.flushSaveSync(true);
       }
@@ -488,11 +548,25 @@ class WidgetManager {
     };
   }
 
-  getState() {
+  getState({ includeRawMaps = false } = {}) {
     const gg = this.state.giftGallery || DEFAULT_WIDGETS_STATE.giftGallery;
     const enrichedItems = (Array.isArray(gg.items) ? gg.items : []).map((it, idx) => this._normalizeGalleryItem(it, idx));
+    let topGifterOut = this.state.topGifter;
+    let likeathonOut = this.state.likeathon;
+    if (!includeRawMaps) {
+      if (this.state.topGifter && typeof this.state.topGifter === 'object') {
+        const { daily: _daily, ...restTopGifter } = this.state.topGifter;
+        topGifterOut = restTopGifter;
+      }
+      if (this.state.likeathon && typeof this.state.likeathon === 'object') {
+        const { scores: _scores, avatars: _avatars, ...restLikeathon } = this.state.likeathon;
+        likeathonOut = restLikeathon;
+      }
+    }
     return {
       ...this.state,
+      topGifter: topGifterOut,
+      likeathon: likeathonOut,
       giftGallery: {
         style: { ...DEFAULT_WIDGETS_STATE.giftGallery.style, ...(gg.style || {}) },
         items: enrichedItems
@@ -505,12 +579,35 @@ class WidgetManager {
     };
   }
 
-  _broadcastState(widgetKey) {
-    this.broadcast({
-      type: 'widgets_update',
-      widget: widgetKey || 'all',
-      state: this.getState()
-    });
+  _broadcastState(widgetKey, opts = {}) {
+    const immediate = opts === true || Boolean(opts && opts.immediate);
+    const key = widgetKey || 'all';
+    if (immediate) {
+      if (this._broadcastTimer) {
+        clearTimeout(this._broadcastTimer);
+        this._broadcastTimer = null;
+      }
+      this._pendingBroadcastKeys.clear();
+      this.broadcast({
+        type: 'widgets_update',
+        widget: key,
+        state: this.getState()
+      });
+      return;
+    }
+
+    this._pendingBroadcastKeys.add(key);
+    if (this._broadcastTimer) return;
+    this._broadcastTimer = setTimeout(() => {
+      this._broadcastTimer = null;
+      const keys = Array.from(this._pendingBroadcastKeys);
+      this._pendingBroadcastKeys.clear();
+      this.broadcast({
+        type: 'widgets_update',
+        widget: keys.length === 1 ? keys[0] : 'all',
+        state: this.getState()
+      });
+    }, this._broadcastThrottleMs);
   }
 
   _onTick() {
@@ -580,6 +677,7 @@ class WidgetManager {
       const next = Math.floor((Number(v) || 0) * ratio);
       if (next <= 0) {
         delete lk.scores[k];
+        if (lk.avatars) delete lk.avatars[k];
         mutated = true;
       } else if (next !== v) {
         lk.scores[k] = next;
@@ -648,7 +746,7 @@ class WidgetManager {
       }
     }
     this.saveConfig();
-    this._broadcastState('timer');
+    this._broadcastState('timer', { immediate: action !== 'add' });
     return t;
   }
 
@@ -667,7 +765,7 @@ class WidgetManager {
       }));
     }
     this.saveConfig();
-    this._broadcastState('wheel');
+    this._broadcastState('wheel', { immediate: true });
     return this.state.wheel;
   }
 
@@ -736,7 +834,7 @@ class WidgetManager {
       g.deadlineAt = Math.max(0, Number(updates.deadlineAt) || 0);
     }
     this.saveConfig();
-    this._broadcastState('goals');
+    this._broadcastState('goals', { immediate: true });
     return g;
   }
 
@@ -747,7 +845,7 @@ class WidgetManager {
     } else if (d < 0 && this.state.goals[goalType]) {
       this.state.goals[goalType].current = Math.max(0, (this.state.goals[goalType].current || 0) + d);
       this.saveConfig();
-      this._broadcastState('goals');
+      this._broadcastState('goals', { immediate: true });
     }
     return this.state.goals[goalType] || null;
   }
@@ -787,7 +885,7 @@ class WidgetManager {
       if (value.loses !== undefined) c.loses = Math.max(0, Number(value.loses));
     }
     this.saveConfig();
-    this._broadcastState('counter');
+    this._broadcastState('counter', { immediate: true });
     return c;
   }
 
@@ -991,7 +1089,7 @@ class WidgetManager {
     if (updates.animation !== undefined) t.animation = String(updates.animation || 'pop');
     if (updates.customCss !== undefined) t.customCss = String(updates.customCss || '').slice(0, 4000);
     this.saveConfig();
-    this._broadcastState('theme');
+    this._broadcastState('theme', { immediate: true });
     return t;
   }
 
@@ -1045,7 +1143,7 @@ class WidgetManager {
       gb.right.score = 0;
     }
     this.saveConfig();
-    this._broadcastState('giftBattle');
+    this._broadcastState('giftBattle', { immediate: true });
     return gb;
   }
 
@@ -1076,7 +1174,7 @@ class WidgetManager {
       cm.topWinners = this._sortedCoinMatchLeaderboard().slice(0, 3);
     }
     this.saveConfig();
-    this._broadcastState('coinMatch');
+    this._broadcastState('coinMatch', { immediate: true });
     return cm;
   }
 
@@ -1141,7 +1239,7 @@ class WidgetManager {
       this.likeHistory = [];
     }
     this.saveConfig();
-    this._broadcastState('likeathon');
+    this._broadcastState('likeathon', { immediate: true });
     return lk;
   }
 
@@ -1278,7 +1376,7 @@ class WidgetManager {
     }
 
     this.saveConfig();
-    this._broadcastState('topGifter');
+    this._broadcastState('topGifter', { immediate: true });
     return {
       topGifter: tg,
       leaderboard: this.getLeaderboard(),
@@ -1295,7 +1393,7 @@ class WidgetManager {
       cj.totalCoins = 0;
     }
     this.saveConfig();
-    this._broadcastState('coinJar');
+    this._broadcastState('coinJar', { immediate: true });
     return cj;
   }
 
@@ -1422,7 +1520,7 @@ class WidgetManager {
     }
 
     this.saveConfig();
-    this._broadcastState('giftGallery');
+    this._broadcastState('giftGallery', { immediate: true });
     return this.getState().giftGallery;
   }
 
@@ -1437,7 +1535,7 @@ class WidgetManager {
       ...(updates.maxQueueLength !== undefined ? { maxQueueLength: Math.max(1, Math.min(50, Number(updates.maxQueueLength) || 10)) } : {})
     };
     this.saveConfig();
-    this._broadcastState('screens');
+    this._broadcastState('screens', { immediate: true });
     return this.state.screens[sid];
   }
 
@@ -1691,11 +1789,24 @@ class WidgetManager {
     if (!this.state.likeathon.avatars) this.state.likeathon.avatars = {};
     this.state.likeathon.scores[user] = (Number(this.state.likeathon.scores[user]) || 0) + c;
     if (avatar) this.state.likeathon.avatars[user] = avatar;
+    const scoreKeys = Object.keys(this.state.likeathon.scores);
+    if (scoreKeys.length > 2000) {
+      const top500 = scoreKeys
+        .map(k => [k, Number(this.state.likeathon.scores[k]) || 0])
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 500);
+      const nextScores = {};
+      const nextAvatars = {};
+      for (const [k, val] of top500) {
+        nextScores[k] = val;
+        if (this.state.likeathon.avatars[k]) nextAvatars[k] = this.state.likeathon.avatars[k];
+      }
+      this.state.likeathon.scores = nextScores;
+      this.state.likeathon.avatars = nextAvatars;
+    }
 
     this.likeHistory.unshift({ user, count: c, avatar, time: Date.now() });
     if (this.likeHistory.length > 10) this.likeHistory.length = 10;
-
-    this._broadcastState('likeathon');
 
     this._incrementGoal('likes', c, user);
 
@@ -1819,7 +1930,7 @@ class WidgetManager {
       showChatBubbles: patch.showChatBubbles !== undefined ? Boolean(patch.showChatBubbles) : this.state.streamBuddies.showChatBubbles
     };
     this.saveConfig();
-    this._broadcastState('streamBuddies');
+    this._broadcastState('streamBuddies', { immediate: true });
     return this.state.streamBuddies;
   }
 
@@ -1842,7 +1953,7 @@ class WidgetManager {
       return this.shootPenalty(payload.user || 'Streamer', payload.direction || null, payload);
     }
     this.saveConfig();
-    this._broadcastState('penaltyBattle');
+    this._broadcastState('penaltyBattle', { immediate: true });
     return pb;
   }
 
@@ -1905,7 +2016,7 @@ class WidgetManager {
         }));
     }
     this.saveConfig();
-    this._broadcastState('socials');
+    this._broadcastState('socials', { immediate: true });
     return this.state.socials;
   }
 
@@ -1918,7 +2029,7 @@ class WidgetManager {
       density: Math.max(10, Math.min(120, Number(patch.density ?? this.state.seasonalFx.density) || 45))
     };
     this.saveConfig();
-    this._broadcastState('seasonalFx');
+    this._broadcastState('seasonalFx', { immediate: true });
     return this.state.seasonalFx;
   }
 }

@@ -56,11 +56,11 @@ class EffectMap {
     console.log(`[EffectMap] Loaded active game "${this.config.activeGameId}" (preset: "${this.config.activePresetId}")`);
   }
 
-  _syncGamesFromRegistry() {
+  _syncGamesFromRegistry(force = false) {
     if (!this.config.games) this.config.games = {};
-    const detected = gameDetect.scan();
+    const detected = gameDetect.scan(force);
     for (const g of detected) {
-      const manifest = gameDetect.getGameManifest(g.id);
+      const manifest = gameDetect.getGameManifest(g.id, force);
       if (manifest) {
         this.config.games[g.id] = {
           ...(this.config.games[g.id] || {}),
@@ -114,7 +114,7 @@ class EffectMap {
     return this.config.games?.[activeId] || Object.values(this.config.games || {})[0] || null;
   }
 
-  save() {
+  save({ saveManifest = false } = {}) {
     // 1. Save active mappings into the current game's active preset file
     const gameId = this.config.activeGameId || 'CarJunkyard';
     const presetId = this.config.activePresetId || 'default';
@@ -130,13 +130,15 @@ class EffectMap {
       donationTiers: this.config.donationTiers || []
     });
 
-    // 2. Also sync active game manifest if its effects were modified
-    if (this.config.games?.[gameId]) {
+    // 2. Also sync active game manifest only when explicitly requested
+    if (saveManifest && this.config.games?.[gameId]) {
       gameDetect.saveGameManifest(gameId, this.config.games[gameId]);
     }
 
-    // 3. Save root effects-config.json for backward compatibility
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(this.config, null, 2), 'utf8');
+    // 3. Save root effects-config.json atomically for backward compatibility
+    const tmp = `${CONFIG_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.config, null, 2), 'utf8');
+    fs.renameSync(tmp, CONFIG_PATH);
   }
 
   /**
@@ -195,36 +197,54 @@ class EffectMap {
   }
 
   /**
-   * Resolve a gift event by exact giftId first, then fallback to coinTiers if enabled
+   * Resolve ALL matching gift rules by exact giftId first, then fallback to coinTiers if enabled
    */
-  resolveGiftById(giftId, coins = 0, userMeta = {}) {
+  resolveGiftsById(giftId, coins = 0, userMeta = {}) {
     if (giftId) {
       const mappings = (this.config.giftMappings || []).filter(m => m.enabled);
-      const match = mappings.find(m => String(m.giftId) === String(giftId) && this.checkUserPermission(userMeta, m));
-      if (match) {
-        const chosenId = this._pickEffectId(match);
-        return this._resolveEffect(chosenId, match.params, { ...match, _matchedBy: 'gift' });
+      const matches = mappings.filter(m => String(m.giftId) === String(giftId) && this.checkUserPermission(userMeta, m));
+      if (matches.length > 0) {
+        return matches
+          .map(match => {
+            const chosenId = this._pickEffectId(match);
+            return this._resolveEffect(chosenId, match.params, { ...match, _matchedBy: 'gift' });
+          })
+          .filter(Boolean);
       }
     }
 
-    // Fallback: Check minimum/range coinTiers
+    // Fallback: Check minimum/range coinTiers (return all tiers sharing the highest matched minCoins)
     if (coins > 0 && Array.isArray(this.config.coinTiers)) {
       const enabledTiers = this.config.coinTiers
         .filter(t => t.enabled && coins >= (t.minCoins || 1) && coins <= (t.maxCoins || 9999999) && this.checkUserPermission(userMeta, t))
         .sort((a, b) => (b.minCoins || 0) - (a.minCoins || 0));
       if (enabledTiers.length > 0) {
-        const chosenId = this._pickEffectId(enabledTiers[0]);
-        return this._resolveEffect(chosenId, enabledTiers[0].params, { ...enabledTiers[0], _matchedBy: 'coin_tier' });
+        const topMin = enabledTiers[0].minCoins || 0;
+        return enabledTiers
+          .filter(t => (t.minCoins || 0) === topMin)
+          .map(tier => {
+            const chosenId = this._pickEffectId(tier);
+            return this._resolveEffect(chosenId, tier.params, { ...tier, _matchedBy: 'coin_tier' });
+          })
+          .filter(Boolean);
       }
     }
-    return null;
+    return [];
+  }
+
+  /**
+   * Backward-compatible single-match wrapper
+   */
+  resolveGiftById(giftId, coins = 0, userMeta = {}) {
+    return this.resolveGiftsById(giftId, coins, userMeta)[0] || null;
   }
 
   /**
    * Resolve a social event (follow/share/repost/member/subscribe/like)
    */
   resolveEvent(eventType, userMeta = {}) {
-    const events = this.config.socialEvents || [];
+    const hasSocialArray = Array.isArray(this.config.socialEvents);
+    const events = hasSocialArray ? this.config.socialEvents : [];
     const triggered = [];
 
     for (const ev of events) {
@@ -235,7 +255,7 @@ class EffectMap {
       }
     }
 
-    if (this.config.eventMappings?.[eventType]?.enabled) {
+    if (!hasSocialArray && this.config.eventMappings?.[eventType]?.enabled) {
       const evMap = this.config.eventMappings[eventType];
       const effect = this._resolveEffect(this._pickEffectId(evMap), evMap.params, evMap);
       if (effect && !triggered.find(e => e.id === effect.id)) {
@@ -271,62 +291,87 @@ class EffectMap {
   }
 
   /**
-   * Resolve chat command (e.g. "!lompat", "!drop") with Role, Specific Users, Global Cooldown & Per-User Cooldown
+   * Resolve ALL matching chat commands (e.g. "!lompat", "!drop") with Role, Specific Users, Global Cooldown & Per-User Cooldown per rule
    */
-  resolveChatCommand(commentText, userMeta = {}) {
-    if (!commentText || typeof commentText !== 'string') return null;
+  resolveChatCommands(commentText, userMeta = {}) {
+    if (!commentText || typeof commentText !== 'string') return [];
     const clean = commentText.trim().toLowerCase();
-    const commands = (this.config.chatCommands || []).filter(c => c.enabled && c.command);
+    const commands = this.config.chatCommands || [];
+    const triggered = [];
 
-    for (const cmd of commands) {
+    for (let idx = 0; idx < commands.length; idx++) {
+      const cmd = commands[idx];
+      if (!cmd || !cmd.enabled || !cmd.command) continue;
       const trigger = String(cmd.command).trim().toLowerCase();
-      if (clean === trigger || clean.startsWith(trigger + ' ')) {
-        // 1. Check Role & Specific Users filter
-        if (!this.checkUserPermission(userMeta, cmd)) {
-          return null;
-        }
+      if (clean !== trigger && !clean.startsWith(trigger + ' ')) continue;
 
-        const now = Date.now();
-        // 2. Check Global Cooldown
-        const globalCdMs = (parseInt(cmd.cooldown) || 0) * 1000;
-        const lastGlobal = this.commandCooldowns[trigger] || 0;
-        if (globalCdMs > 0 && now - lastGlobal < globalCdMs) {
-          return null;
-        }
-
-        // 3. Check Per-User Cooldown
-        const uid = String(userMeta.uniqueId || userMeta.user || 'anon').toLowerCase();
-        const userCdMs = (parseInt(cmd.userCooldown) || 0) * 1000;
-        const userKey = `${trigger}::${uid}`;
-        const lastUser = this.userCooldowns[userKey] || 0;
-        if (userCdMs > 0 && now - lastUser < userCdMs) {
-          return null;
-        }
-
-        this.commandCooldowns[trigger] = now;
-        this.userCooldowns[userKey] = now;
-        const chosenId = this._pickEffectId(cmd);
-        return this._resolveEffect(chosenId, cmd.params, cmd);
+      // 1. Check Role & Specific Users filter (continue so later rules for same command still evaluate)
+      if (!this.checkUserPermission(userMeta, cmd)) {
+        continue;
       }
+
+      const now = Date.now();
+      const ruleKey = `${trigger}#${idx}`;
+      // 2. Check Global Cooldown (scoped per rule)
+      const globalCdMs = (parseInt(cmd.cooldown) || 0) * 1000;
+      const lastGlobal = this.commandCooldowns[ruleKey] || 0;
+      if (globalCdMs > 0 && now - lastGlobal < globalCdMs) {
+        continue;
+      }
+
+      // 3. Check Per-User Cooldown (scoped per rule)
+      const uid = String(userMeta.uniqueId || userMeta.user || 'anon').toLowerCase();
+      const userCdMs = (parseInt(cmd.userCooldown) || 0) * 1000;
+      const userKey = `${ruleKey}::${uid}`;
+      const lastUser = this.userCooldowns[userKey] || 0;
+      if (userCdMs > 0 && now - lastUser < userCdMs) {
+        continue;
+      }
+
+      this.commandCooldowns[ruleKey] = now;
+      this.userCooldowns[userKey] = now;
+      const chosenId = this._pickEffectId(cmd);
+      const eff = this._resolveEffect(chosenId, cmd.params, cmd);
+      if (eff) triggered.push(eff);
     }
-    return null;
+    return triggered;
   }
 
   /**
-   * Resolve external donation (Saweria, Sociabuzz, Trakteer, BagiBagi) by IDR amount
+   * Backward-compatible single-match wrapper
    */
-  resolveDonation(amountIdr) {
+  resolveChatCommand(commentText, userMeta = {}) {
+    return this.resolveChatCommands(commentText, userMeta)[0] || null;
+  }
+
+  /**
+   * Resolve ALL external donation tiers sharing the highest matched IDR amount
+   */
+  resolveDonations(amountIdr) {
     const amount = Number(amountIdr) || 0;
-    if (amount <= 0) return null;
+    if (amount <= 0) return [];
     const tiers = (this.config.donationTiers || [])
       .filter(t => t.enabled && amount >= (Number(t.minAmount) || 0))
       .sort((a, b) => (Number(b.minAmount) || 0) - (Number(a.minAmount) || 0));
 
     if (tiers.length > 0) {
-      const chosenId = this._pickEffectId(tiers[0]);
-      return this._resolveEffect(chosenId, tiers[0].params, tiers[0]);
+      const topMin = Number(tiers[0].minAmount) || 0;
+      return tiers
+        .filter(t => (Number(t.minAmount) || 0) === topMin)
+        .map(tier => {
+          const chosenId = this._pickEffectId(tier);
+          return this._resolveEffect(chosenId, tier.params, tier);
+        })
+        .filter(Boolean);
     }
-    return null;
+    return [];
+  }
+
+  /**
+   * Backward-compatible single-match wrapper
+   */
+  resolveDonation(amountIdr) {
+    return this.resolveDonations(amountIdr)[0] || null;
   }
 
   resetLikeCounter(sessionId = 'default') {
@@ -436,12 +481,14 @@ class EffectMap {
     };
   }
 
-  getConfig() {
-    this._syncGamesFromRegistry();
+  getConfig({ refresh = false } = {}) {
+    if (refresh) {
+      this._syncGamesFromRegistry(true);
+    }
     return {
       ...this.config,
       masterSwitches: this.masterSwitches,
-      presets: gameDetect.getPresets(this.config.activeGameId || 'CarJunkyard')
+      presets: gameDetect.getPresets(this.config.activeGameId || 'CarJunkyard', false)
     };
   }
 

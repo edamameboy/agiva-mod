@@ -61,11 +61,13 @@ const queue = new EventQueue(config.queueSettings);
 // ─── WebSocket Server (Game Mod) ──────────────────────────────────────────────
 const modWss = new WebSocket.Server({ port: MOD_WS_PORT });
 const modClients = new Set();
+const MAX_WS_BUFFERED_BYTES = 2 * 1024 * 1024;
+let modEventSeq = 0;
 
 modWss.on('connection', (ws) => {
   console.log('[ModWS] Game mod connected');
   modClients.add(ws);
-  ws.send(JSON.stringify({ type: 'welcome', message: 'TikTok Live Bridge connected', activeGameId: effectMap.getConfig().activeGameId }));
+  ws.send(JSON.stringify({ type: 'welcome', message: 'TikTok Live Bridge connected', activeGameId: effectMap.config?.activeGameId || 'CarJunkyard' }));
   if (currentUsername) {
     ws.send(JSON.stringify({ type: 'auth', username: currentUsername }));
   }
@@ -105,12 +107,26 @@ modWss.on('connection', (ws) => {
   ws.on('error', (e) => console.error('[ModWS] Error:', e.message));
 });
 
-function sendToMod(command) {
+function sendToMod(command, targetGameId = null) {
+  const targetNorm = targetGameId ? String(targetGameId).trim().toLowerCase() : '';
+  let hasExactMatch = false;
+  if (targetNorm) {
+    for (const client of modClients) {
+      if (client.readyState === WebSocket.OPEN && String(client.gameId || '').trim().toLowerCase() === targetNorm) {
+        hasExactMatch = true;
+        break;
+      }
+    }
+  }
   const msg = JSON.stringify(command);
   for (const client of modClients) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(msg);
+    if (client.readyState !== WebSocket.OPEN || client.bufferedAmount >= MAX_WS_BUFFERED_BYTES) continue;
+    if (targetNorm) {
+      const cNorm = String(client.gameId || '').trim().toLowerCase();
+      if (cNorm && cNorm !== targetNorm) continue;
+      if (!cNorm && hasExactMatch) continue;
     }
+    try { client.send(msg); } catch {}
   }
 }
 
@@ -175,16 +191,29 @@ dashWss.on('connection', (ws) => {
     masterSwitches: effectMap.masterSwitches
   }));
   ws.on('close', () => dashClients.delete(ws));
+  ws.on('error', () => {});
 });
+
+let statsBroadcastTimer = null;
 
 function broadcastDash(data) {
   const msg = JSON.stringify(data);
   for (const client of dashClients) {
-    if (client.readyState === WebSocket.OPEN) client.send(msg);
+    if (client.readyState === WebSocket.OPEN && client.bufferedAmount < MAX_WS_BUFFERED_BYTES) {
+      try { client.send(msg); } catch {}
+    }
   }
   if (relayClientDriver && data?.type !== 'relay_status') {
     relayClientDriver.forwardBroadcast(data);
   }
+}
+
+function scheduleStatsBroadcast() {
+  if (statsBroadcastTimer) return;
+  statsBroadcastTimer = setTimeout(() => {
+    statsBroadcastTimer = null;
+    broadcastDash({ type: 'stats', roomStats });
+  }, 150);
 }
 
 function pushEvent(event) {
@@ -369,16 +398,20 @@ queue.setProcessor(async (item) => {
 
   // 1. WebSocket Mod Driver (Unity BepInEx / Lua / Unreal) & Built-in HTTP Bridge
   if ((driver === 'ws-mod' || !driver) && switches.wsMod) {
+    const targetGameId = resolved?.gameId || effectMap.config?.activeGameId || 'CarJunkyard';
+    const eventId = `evt_${Date.now().toString(36)}_${++modEventSeq}`;
     sendToMod({
       type: 'effect',
+      eventId,
+      gameId: targetGameId,
       effectId: item.effectId,
       label: item.label || resolved?.label || item.effectId,
       user: item.user,
       data: { ...(item.data || {}), params: resolved?.params || {} }
-    });
+    }, targetGameId);
     const activeGame = effectMap.getActiveGameConfig();
     if (activeGame?.httpBridge?.enabled) {
-      await httpBridgeDriver.sendEffect({
+      httpBridgeDriver.sendEffect({
         effectId: item.effectId,
         label: item.label || resolved?.label || item.effectId,
         user: item.user,
@@ -387,6 +420,8 @@ queue.setProcessor(async (item) => {
         likeCount: item.data?.count ?? item.likeCount ?? undefined,
         eventSource: item.source || '',
         gameConfig: activeGame
+      }).catch((err) => {
+        console.error('[HttpBridgeDriver] Async sendEffect error:', err?.message || err);
       });
     }
   }
@@ -426,7 +461,7 @@ queue.setProcessor(async (item) => {
     label: item.label || resolved?.label || item.effectId,
     driver,
     source: item.source,
-    gameId: resolved?.gameId || effectMap.getConfig().activeGameId
+    gameId: resolved?.gameId || effectMap.config?.activeGameId || 'CarJunkyard'
   });
 
   // 5. Outgoing Webhook (non-blocking so slow webhook endpoints never stall the game effect lane)
@@ -454,17 +489,28 @@ queue.setProcessor(async (item) => {
   streamerBotDriver.onStreamEvent('effect', {
     effectId: item.effectId,
     user: item.user,
-    gameId: resolved?.gameId || effectMap.getConfig().activeGameId
+    gameId: resolved?.gameId || effectMap.config?.activeGameId || 'CarJunkyard'
   });
   sessionStore.recordEffectTriggered();
 });
 
 // ─── Stream & Platform Event Handlers ─────────────────────────────────────────
 let availableGifts = [];
+let availableGiftsById = new Map();
+function rebuildAvailableGiftsIndex(list) {
+  availableGifts = Array.isArray(list) ? list : [];
+  const next = new Map();
+  for (const g of availableGifts) {
+    if (g && g.id !== undefined) {
+      next.set(String(g.id), g);
+    }
+  }
+  availableGiftsById = next;
+}
 try {
   const giftsPath = paths.GIFTS_DATA_PATH;
   if (fs.existsSync(giftsPath)) {
-    availableGifts = JSON.parse(fs.readFileSync(giftsPath, 'utf8'));
+    rebuildAvailableGiftsIndex(JSON.parse(fs.readFileSync(giftsPath, 'utf8')));
   }
 } catch (e) {}
 
@@ -555,9 +601,10 @@ function enqueueGameEffect(effect, queuePayload = {}) {
 const recentGiftDedup = new Map(); // exact packet key -> timestamp
 const pendingGiftStreaks = new Map(); // streakKey -> { data, ctx, timer, startedAt }
 const processedStreaks = new Map(); // streakKey -> { processedCount, ended, lastTs, groupId, lastOrderId }
+const recentUserGiftStreaks = new Map(); // "${u}:${giftId}" -> { processedCount, ended, lastTs, hasGroupId, groupId, lastOrderId }
 const sessionSocialTriggered = new Set(); // "<eventType>:<userLower>" triggered 1x per live session
 let activeLiveSessionUser = '';
-const GIFT_COALESCE_MS = 5500;
+const GIFT_COALESCE_MS = 1500;
 const STREAK_LEDGER_TTL_MS = 60000;
 const LATE_UNENDED_WINDOW_MS = 20000;
 const SHORT_DEDUP_MS = 2500;
@@ -567,6 +614,7 @@ function clearPendingGiftStreaks() {
     if (entry?.timer) clearTimeout(entry.timer);
   }
   pendingGiftStreaks.clear();
+  recentUserGiftStreaks.clear();
 }
 
 function isSocialAlreadyTriggered(eventType, user, isSimulated) {
@@ -591,6 +639,11 @@ function applyGiftDeltaAndDispatch(data, ctx, { hasGroupId = false, groupId = ''
       if (now - entry.lastTs > STREAK_LEDGER_TTL_MS) processedStreaks.delete(k);
     }
   }
+  if (recentUserGiftStreaks.size > 400) {
+    for (const [k, entry] of recentUserGiftStreaks) {
+      if (now - entry.lastTs > STREAK_LEDGER_TTL_MS) recentUserGiftStreaks.delete(k);
+    }
+  }
 
   const msgId = String(data.common?.msgId || data.msgId || data.common?.msg_id || '').trim();
   const orderId = String(data.orderId || data.order_id || '').trim();
@@ -608,7 +661,9 @@ function applyGiftDeltaAndDispatch(data, ctx, { hasGroupId = false, groupId = ''
 
   const u = String(ctx.user || '').trim().toLowerCase();
   const streakKey = hasGroupId ? `grp:${u}:${data.giftId}:${groupId}` : `nogrp:${u}:${data.giftId}`;
+  const userGiftKey = `${u}:${data.giftId}`;
   const prev = processedStreaks.get(streakKey);
+  const fallback = !prev ? recentUserGiftStreaks.get(userGiftKey) : null;
   let deltaRepeat = ctx.repeatCount;
   let baseCount = 0;
 
@@ -644,17 +699,41 @@ function applyGiftDeltaAndDispatch(data, ctx, { hasGroupId = false, groupId = ''
       console.log(`[Gift:Decision] DEDUP (short nogrp ${streakKey} repeat=${ctx.repeatCount})`);
       return false;
     }
+  } else if (fallback && (now - fallback.lastTs < STREAK_LEDGER_TTL_MS)) {
+    if ((now - fallback.lastTs < LATE_UNENDED_WINDOW_MS) && hasGroupId !== fallback.hasGroupId) {
+      if (ctx.repeatCount <= fallback.processedCount) {
+        fallback.ended = Boolean(fallback.ended || markEnded || isRepeatEndTrue);
+        fallback.lastTs = now;
+        console.log(`[Gift:Decision] DEDUP (cross-key ${streakKey} repeat=${ctx.repeatCount}<=${fallback.processedCount})`);
+        return false;
+      }
+      baseCount = fallback.processedCount;
+      deltaRepeat = ctx.repeatCount - fallback.processedCount;
+    } else if (
+      fallback.ended &&
+      (now - fallback.lastTs < SHORT_DEDUP_MS) &&
+      ctx.repeatCount === fallback.processedCount &&
+      (!orderId || !fallback.lastOrderId || orderId === fallback.lastOrderId)
+    ) {
+      console.log(`[Gift:Decision] DEDUP (cross-key short ${streakKey} repeat=${ctx.repeatCount})`);
+      return false;
+    }
   }
 
   for (const k of exactKeys) recentGiftDedup.set(k, now);
 
   const nextProcessedCount = Math.max(baseCount, ctx.repeatCount);
-  processedStreaks.set(streakKey, {
+  const nextStreakState = {
     processedCount: nextProcessedCount,
     ended: Boolean(markEnded || isRepeatEndTrue),
     lastTs: now,
     groupId: hasGroupId ? groupId : '',
     lastOrderId: orderId && orderId !== '0' ? orderId : ''
+  };
+  processedStreaks.set(streakKey, nextStreakState);
+  recentUserGiftStreaks.set(userGiftKey, {
+    ...nextStreakState,
+    hasGroupId
   });
 
   const finalCtx = deltaRepeat === ctx.repeatCount
@@ -673,7 +752,7 @@ function processGiftFinal(data, ctx) {
   const giftImage = knownGift?.image || data.giftPictureUrl || '';
   const event = { time: Date.now(), type: 'gift', user, giftName, coins, giftId: data.giftId, repeatCount, avatar: userMeta.avatar, giftImage };
   pushEvent(event);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
   broadcastDash({
     type: 'gift_fx',
     user,
@@ -702,15 +781,16 @@ function processGiftFinal(data, ctx) {
   }
 
   const vars = { user, nickname: userMeta.nickname, giftName, giftId: data.giftId, coins, repeatCount };
+  const actionDispatchedEffects = new Set();
   if (actionEngine) {
-    const matchedGiftActions = actionEngine.dispatchEvent('gift', vars, userMeta);
+    const matchedGiftActions = actionEngine.dispatchEvent('gift', { ...vars, _dispatchedGameEffects: actionDispatchedEffects }, userMeta);
     if (matchedGiftActions === 0) {
-      actionEngine.dispatchEvent('coin_range', { ...vars, skipComboMultiply: true }, userMeta);
+      actionEngine.dispatchEvent('coin_range', { ...vars, skipComboMultiply: true, _dispatchedGameEffects: actionDispatchedEffects }, userMeta);
     }
   }
 
-  const effect = effectMap.resolveGiftById(data.giftId, coins, userMeta);
-  if (!effect) {
+  const effects = effectMap.resolveGiftsById(data.giftId, coins, userMeta);
+  if (effects.length === 0) {
     const activeGame = effectMap.getActiveGameConfig();
     if (activeGame?.id === 'WartegDash') {
       const fallbackEffect = effectMap._resolveEffect('spam_pembeli');
@@ -730,42 +810,50 @@ function processGiftFinal(data, ctx) {
     return;
   }
 
-  const isCoinTierMatch = effect.matchedBy === 'coin_tier';
-  executeChainedActions(effect, isCoinTierMatch ? { ...vars, skipComboMultiply: true } : vars);
+  effects.forEach((effect, idx) => {
+    const isCoinTierMatch = effect.matchedBy === 'coin_tier';
+    executeChainedActions(effect, isCoinTierMatch ? { ...vars, skipComboMultiply: true } : vars);
 
-  const chainedActionObj = effect.chainActions?.actionId && actionEngine
-    ? actionEngine.data?.actions?.find(a => a.id === effect.chainActions.actionId)
-    : null;
-  const actionHandlesSameGameEffect = Boolean(
-    !effect.skipGameEffect &&
-    chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
-  );
+    const chainedActionObj = effect.chainActions?.actionId && actionEngine
+      ? actionEngine.data?.actions?.find(a => a.id === effect.chainActions.actionId)
+      : null;
+    const actionHandlesSameGameEffect = Boolean(
+      !effect.skipGameEffect &&
+      (
+        actionDispatchedEffects.has(effect.id) ||
+        chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
+      )
+    );
 
-  const times = isCoinTierMatch ? 1 : Math.min(10, Math.max(1, Number(repeatCount) || 1));
-  if (effect.skipGameEffect) {
-    console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → [Multi-Action Only]`);
-  } else if (actionHandlesSameGameEffect) {
-    console.log(`[Gift:Decision] Skipping duplicate game_effect (${effect.id}) handled by chained action`);
-  } else {
-    console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → ${effect.id}${times > 1 ? ` (x${times})` : ''}`);
-    const perHitCoins = times > 1 ? unitCoins : coins;
-    const perHitRepeat = times > 1 ? 1 : repeatCount;
-    for (let i = 0; i < times; i++) {
-      enqueueGameEffect(effect, {
-        user,
-        source: 'gift',
-        priority: coins >= 100 ? 'high' : 'normal',
-        data: { giftName, coins: perHitCoins, giftId: data.giftId, repeatCount: perHitRepeat, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
-      });
+    const times = isCoinTierMatch ? 1 : Math.min(10, Math.max(1, Number(repeatCount) || 1));
+    if (effect.skipGameEffect) {
+      console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → [Multi-Action Only]`);
+    } else if (actionHandlesSameGameEffect) {
+      console.log(`[Gift:Decision] Skipping duplicate game_effect (${effect.id}) handled by chained action`);
+    } else {
+      console.log(`[Gift] ${user} → ${giftName} (${coins}💎) → ${effect.id}${times > 1 ? ` (x${times})` : ''}${idx > 0 ? ` [parallel #${idx + 1}]` : ''}`);
+      const perHitCoins = times > 1 ? unitCoins : coins;
+      const perHitRepeat = times > 1 ? 1 : repeatCount;
+      const baseLane = effect.driver || 'ws-mod';
+      const lane = (idx > 0 && baseLane !== 'keystroke') ? `${baseLane}:${idx}` : baseLane;
+      for (let i = 0; i < times; i++) {
+        enqueueGameEffect(effect, {
+          lane,
+          user,
+          source: 'gift',
+          priority: coins >= 100 ? 'high' : 'normal',
+          data: { giftName, coins: perHitCoins, giftId: data.giftId, repeatCount: perHitRepeat, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user }
+        });
+      }
     }
-  }
+  });
 }
 
 function handleGift(data) {
   let fallbackCoins = 0;
   let knownGift = null;
   if (data.giftId) {
-    knownGift = availableGifts.find(g => g.id === data.giftId || String(g.id) === String(data.giftId));
+    knownGift = availableGiftsById.get(String(data.giftId)) || null;
     if (knownGift) fallbackCoins = knownGift.coins || knownGift.diamondCount || knownGift.diamond_count || 0;
   }
 
@@ -874,7 +962,7 @@ function handleFollow(data) {
   roomStats.followers++;
   const ev = { time: Date.now(), type: 'follow', user };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
 
   widgetManager.onFollow({ user, avatar: userMeta.avatar });
   pointsManager.onFollow({ user, nickname: userMeta.nickname, isSub: userMeta.isSubscribe });
@@ -910,7 +998,7 @@ function handleShare(data) {
   roomStats.shares++;
   const ev = { time: Date.now(), type: 'share', user };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
 
   widgetManager.onShare({ user, avatar: userMeta.avatar });
   pointsManager.onShare({ user, nickname: userMeta.nickname, isSub: userMeta.isSubscribe });
@@ -940,7 +1028,7 @@ function handleRepost(data) {
   roomStats.reposts++;
   const ev = { time: Date.now(), type: 'repost', user };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
   compatBridge.broadcastEvent('repost', ev);
 
   const vars = { user, nickname: userMeta.nickname };
@@ -983,7 +1071,7 @@ function handleLike(data) {
   roomStats.likes += count;
   const ev = { time: Date.now(), type: 'like', user, count };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
   broadcastDash({ type: 'like_fx', user, nickname: userMeta.nickname, count });
 
   widgetManager.onLike({ user, count, avatar: userMeta.avatar });
@@ -1066,8 +1154,8 @@ function handleChat(data) {
 
   if (actionEngine) actionEngine.dispatchEvent('chat', vars, userMeta);
 
-  const effect = effectMap.resolveChatCommand(comment, userMeta);
-  if (effect) {
+  const chatEffects = effectMap.resolveChatCommands(comment, userMeta);
+  chatEffects.forEach((effect, idx) => {
     const cmdCost = Number(effect.chainActions?.costPoints) || 0;
     if (cmdCost > 0) {
       const spent = pointsManager.spendPoints(user, cmdCost, `chat_cmd_${effect.id}`, { nickname: userMeta.nickname });
@@ -1078,10 +1166,12 @@ function handleChat(data) {
     }
     executeChainedActions(effect, vars);
     if (!effect.skipGameEffect) {
-      console.log(`[ChatCmd] ${user} ("${comment}") → ${effect.id}`);
-      enqueueGameEffect(effect, { user, source: 'chat', data: { comment, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
+      const baseLane = effect.driver || 'ws-mod';
+      const lane = (idx > 0 && baseLane !== 'keystroke') ? `${baseLane}:${idx}` : baseLane;
+      console.log(`[ChatCmd] ${user} ("${comment}") → ${effect.id}${idx > 0 ? ` [parallel #${idx + 1}]` : ''}`);
+      enqueueGameEffect(effect, { lane, user, source: 'chat', data: { comment, avatar: userMeta.avatar || '', nickname: userMeta.nickname || user } });
     }
-  }
+  });
 }
 
 function handleSubscribe(data) {
@@ -1091,7 +1181,7 @@ function handleSubscribe(data) {
   roomStats.subscribers = (roomStats.subscribers || 0) + 1;
   const ev = { time: Date.now(), type: 'subscribe', user, subMonth };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
 
   widgetManager.onSubscribe({ user, avatar: userMeta.avatar });
   pointsManager.onSubscribe({ user, nickname: userMeta.nickname });
@@ -1187,7 +1277,7 @@ function handleDonation(data) {
   roomStats.donations = (roomStats.donations || 0) + 1;
   const ev = { time: Date.now(), type: 'donation', user, amount, platform, comment: message };
   pushEvent(ev);
-  broadcastDash({ type: 'stats', roomStats });
+  scheduleStatsBroadcast();
 
   widgetManager.onDonation({ user, amount });
   pointsManager.onDonation({ user, nickname: user, amount });
@@ -1207,30 +1297,35 @@ function handleDonation(data) {
   const vars = { user, nickname: user, amount, platform, comment: message };
   if (actionEngine) actionEngine.dispatchEvent('donation', vars, { uniqueId: user });
 
-  let effect = effectMap.resolveDonation(amount);
+  let effects = effectMap.resolveDonations(amount);
   // Fallback to Coin Tiers using IDR-to-Coin conversion if enabled
-  if (!effect && donationSocketProvider.config.autoTriggerCoinTiers && amount > 0) {
+  if (effects.length === 0 && donationSocketProvider.config.autoTriggerCoinTiers && amount > 0) {
     const equivCoins = donationSocketProvider.convertIdrToCoins(amount);
-    effect = effectMap.resolveGiftById(null, equivCoins, { uniqueId: user });
+    effects = effectMap.resolveGiftsById(null, equivCoins, { uniqueId: user });
   }
 
-  if (!effect) {
+  if (effects.length === 0) {
     console.log(`[Donation] No tier matched for Rp ${amount} from ${user} (${platform})`);
     return;
   }
 
-  executeChainedActions(effect, vars);
-  if (effect.skipGameEffect) {
-    console.log(`[Donation] ${user} (${platform}: Rp ${amount}) → [Multi-Action Only]`);
-  } else {
-    console.log(`[Donation] ${user} (${platform}: Rp ${amount}) → ${effect.id}`);
-    enqueueGameEffect(effect, {
-      user,
-      source: platform,
-      priority: amount >= 25000 ? 'high' : 'normal',
-      data: { amount, platform, message }
-    });
-  }
+  effects.forEach((effect, idx) => {
+    executeChainedActions(effect, vars);
+    if (effect.skipGameEffect) {
+      console.log(`[Donation] ${user} (${platform}: Rp ${amount}) → [Multi-Action Only]`);
+    } else {
+      const baseLane = effect.driver || 'ws-mod';
+      const lane = (idx > 0 && baseLane !== 'keystroke') ? `${baseLane}:${idx}` : baseLane;
+      console.log(`[Donation] ${user} (${platform}: Rp ${amount}) → ${effect.id}${idx > 0 ? ` [parallel #${idx + 1}]` : ''}`);
+      enqueueGameEffect(effect, {
+        lane,
+        user,
+        source: platform,
+        priority: amount >= 25000 ? 'high' : 'normal',
+        data: { amount, platform, message }
+      });
+    }
+  });
 }
 
 function handleRoomUser(data) {
@@ -1238,7 +1333,7 @@ function handleRoomUser(data) {
   if (viewers !== undefined) {
     roomStats.viewers = Number(viewers);
     sessionStore.recordViewers(roomStats.viewers);
-    broadcastDash({ type: 'stats', roomStats });
+    scheduleStatsBroadcast();
   }
 }
 
@@ -1331,7 +1426,7 @@ async function connectTikTok(username, requestedMode) {
   }
 
   activeConnectionProvider = 'eulerstream';
-  const url = `wss://ws.eulerstream.com?uniqueId=${username}&apiKey=${apiKey}`;
+  const url = `wss://ws.eulerstream.com?uniqueId=${encodeURIComponent(username)}&apiKey=${encodeURIComponent(apiKey)}`;
   const wsInstance = new WebSocket(url);
   tiktokConnection = wsInstance;
 
@@ -1532,6 +1627,10 @@ async function connectTikTokConnector(username) {
     return { roomId: state.roomId, provider: 'connector' };
   } catch (err) {
     isConnecting = false;
+    if (tiktokConnection === conn) {
+      try { conn.removeAllListeners?.(); conn.on?.('error', () => {}); } catch {}
+      tiktokConnection = null;
+    }
     throw err;
   }
 }
@@ -1927,16 +2026,19 @@ app.post('/api/master-switches', (req, res) => {
   res.json({ success: true, masterSwitches: switches });
 });
 
-// Get stored gifts data
+// Get stored gifts data (served from memory cache)
 app.get('/api/gifts', (req, res) => {
   try {
+    if (availableGifts.length > 0) {
+      return res.json(availableGifts);
+    }
     const giftsPath = paths.GIFTS_DATA_PATH;
     if (fs.existsSync(giftsPath)) {
-      const data = fs.readFileSync(giftsPath, 'utf8');
-      res.json(JSON.parse(data));
-    } else {
-      res.json([]);
+      const parsed = JSON.parse(fs.readFileSync(giftsPath, 'utf8'));
+      rebuildAvailableGiftsIndex(parsed);
+      return res.json(availableGifts);
     }
+    res.json([]);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -1967,7 +2069,8 @@ app.post('/api/gifts/update', async (req, res) => {
       if (gifts.length > 0) {
         const giftsPath = paths.GIFTS_DATA_PATH;
         fs.writeFileSync(giftsPath, JSON.stringify(gifts, null, 2), 'utf8');
-        availableGifts = gifts;
+        rebuildAvailableGiftsIndex(gifts);
+        widgetManager.invalidateGiftMetaCache();
         console.log('[API] Successfully extracted ' + gifts.length + ' gifts from local HTML file.');
         return res.json({ success: true, gifts });
       }
@@ -2020,7 +2123,8 @@ app.post('/api/gifts/update', async (req, res) => {
     }));
 
     fs.writeFileSync(giftsPath, JSON.stringify(formattedGifts, null, 2), 'utf8');
-    availableGifts = formattedGifts;
+    rebuildAvailableGiftsIndex(formattedGifts);
+    widgetManager.invalidateGiftMetaCache();
     console.log(`[API] Successfully fetched ${formattedGifts.length} gifts via HTTP Webcast API (roomId: ${roomIdToUse || 'global'})`);
     res.json({ success: true, gifts: formattedGifts });
   } catch (e) {
@@ -2056,7 +2160,7 @@ app.put('/api/config', (req, res) => {
       ...effectMap.config,
       ...req.body
     };
-    effectMap.save();
+    effectMap.save({ saveManifest: Boolean(req.body && req.body.games) });
     if (effectMap.config.queueSettings) {
       queue.updateSettings(effectMap.config.queueSettings);
     }
@@ -2347,11 +2451,20 @@ app.post('/api/test-effect', (req, res) => {
     source: source || 'test'
   });
 
-  enqueueGameEffect(effect, {
-    user: testUser,
-    source: source || 'test',
-    data: { macro: effect.macro, command: effect.command, avatar: req.body?.avatar || '' }
-  });
+  const chainedActionObj = effect.chainActions?.actionId && actionEngine
+    ? actionEngine.data?.actions?.find(a => a.id === effect.chainActions.actionId)
+    : null;
+  const actionHandlesSameGameEffect = Boolean(
+    !effect.skipGameEffect &&
+    chainedActionObj?.steps?.some(s => s && s.type === 'game_effect' && s.effectId === effect.id)
+  );
+  if (!actionHandlesSameGameEffect) {
+    enqueueGameEffect(effect, {
+      user: testUser,
+      source: source || 'test',
+      data: { macro: effect.macro, command: effect.command, avatar: req.body?.avatar || '' }
+    });
+  }
 
   res.json({
     success: true,
@@ -3077,7 +3190,7 @@ app.delete('/api/events-matrix/:id', (req, res) => {
 app.get('/api/media', (req, res) => {
   try {
     if (!fs.existsSync(paths.MEDIA_DIR)) return res.json([]);
-    const allowed = new Set(['.gif', '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.webm']);
+    const allowed = new Set(['.gif', '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.webm', '.mp3', '.wav', '.ogg']);
     const files = fs.readdirSync(paths.MEDIA_DIR)
       .filter(f => allowed.has(path.extname(f).toLowerCase()))
       .map(f => {
@@ -3097,16 +3210,16 @@ app.post('/api/media/upload', (req, res) => {
     const dataBase64 = req.body?.dataBase64 || req.body?.base64Data;
     if (!filename || !dataBase64) return res.status(400).json({ error: 'filename dan dataBase64 diperlukan' });
     const ext = path.extname(filename).toLowerCase();
-    if (!['.gif', '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.webm'].includes(ext)) {
-      return res.status(400).json({ error: 'Format media harus .gif, .png, .jpg, .webp, .mp4, atau .webm' });
+    if (!['.gif', '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.webm', '.mp3', '.wav', '.ogg'].includes(ext)) {
+      return res.status(400).json({ error: 'Format media harus .gif, .png, .jpg, .webp, .mp4, .webm, .mp3, .wav, atau .ogg' });
     }
     const safeBase = path.basename(filename, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || `media_${Date.now()}`;
     const finalName = `${safeBase}_${Date.now().toString(36)}${ext}`;
     if (!fs.existsSync(paths.MEDIA_DIR)) fs.mkdirSync(paths.MEDIA_DIR, { recursive: true });
     const rawBase64 = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
     const buf = Buffer.from(rawBase64, 'base64');
-    if (buf.length > 15 * 1024 * 1024) {
-      return res.status(400).json({ error: 'Ukuran file media maksimal 15 MB' });
+    if (buf.length > 10 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Ukuran file media maksimal 10 MB' });
     }
     fs.writeFileSync(path.join(paths.MEDIA_DIR, finalName), buf);
     res.json({ success: true, item: { filename: finalName, url: `/media/${encodeURIComponent(finalName)}`, size: buf.length } });
@@ -3219,7 +3332,15 @@ app.get('/api/update/check', async (req, res) => {
 });
 
 function prepareForUpdateExit() {
+  if (statsBroadcastTimer) {
+    clearTimeout(statsBroadcastTimer);
+    statsBroadcastTimer = null;
+  }
   flushPendingStores();
+  try { httpBridgeDriver?.stop?.(); } catch {}
+  try { audioTtsDriver?.destroy?.(); } catch {}
+  try { widgetManager?.destroy?.(); } catch {}
+  try { pointsManager?.destroy?.(); } catch {}
   try { keystrokeDriver?.shutdown?.(); } catch {}
   try { modWss?.close?.(); } catch {}
   try { dashWss?.close?.(); } catch {}
@@ -3308,7 +3429,7 @@ app.post('/api/settings/presets-folder', (req, res) => {
     gameDetect.setGamesDir(cleanPath);
     saveEnvVar('GAMES_DIR', cleanPath);
     effectMap.reload();
-    const scannedGames = gameDetect.scan();
+    const scannedGames = gameDetect.scan(true);
     broadcastDash({ type: 'games_updated', games: scannedGames, presetsFolder: cleanPath });
     res.json({ success: true, folderPath: cleanPath, games: scannedGames });
   } catch (e) {
@@ -3440,7 +3561,7 @@ app.post('/api/integrations/streamerbot/test', (req, res) => {
     giftId: 5827,
     coins: 29999,
     repeatCount: 1,
-    gameId: effectMap.getConfig().activeGameId
+    gameId: effectMap.config?.activeGameId || 'CarJunkyard'
   });
   const result = streamerBotDriver.doAction(actionName, vars);
   res.json({ success: true, ...result });
@@ -3727,7 +3848,7 @@ app.get('/api/backup/export', (req, res) => {
     effectsConfig: effectMap.getConfig(),
     gamesPresets: gamesCustom,
     actionsData: actionEngine.getAll(),
-    widgetsConfig: widgetManager.getState(),
+    widgetsConfig: widgetManager.getState({ includeRawMaps: true }),
     ttsSoundConfig: audioTtsDriver.getConfig(),
     pointsConfig: pointsManager.config,
     chatbotConfig: chatbotDriver.config,
@@ -3777,8 +3898,8 @@ app.post('/api/backup/import', (req, res) => {
           fs.writeFileSync(path.join(targetDir, 'manifest.json'), JSON.stringify(gameData, null, 2), 'utf8');
         }
       }
-      gameDetect.scan();
-      effectMap._syncGamesFromRegistry();
+      gameDetect.scan(true);
+      effectMap._syncGamesFromRegistry(true);
     }
 
     if (bundle.effectsConfig && typeof bundle.effectsConfig === 'object') {
@@ -3786,13 +3907,19 @@ app.post('/api/backup/import', (req, res) => {
         ...effectMap.config,
         ...bundle.effectsConfig
       };
-      effectMap.save();
-      effectMap._syncGamesFromRegistry();
+      effectMap.save({ saveManifest: true });
+      effectMap._syncGamesFromRegistry(true);
       if (effectMap.config.queueSettings) {
         queue.updateSettings(effectMap.config.queueSettings);
       }
     } else if (bundle.gamesPresets && typeof bundle.gamesPresets === 'object') {
       effectMap.reload();
+    }
+    if (bundle.widgetsConfig && typeof bundle.widgetsConfig === 'object') {
+      widgetManager.importState(bundle.widgetsConfig);
+    }
+    if (bundle.compatConfig && typeof bundle.compatConfig === 'object') {
+      compatBridge.setEnabled(bundle.compatConfig.enabled, bundle.compatConfig.ports).catch(() => {});
     }
     if (bundle.actionsData && typeof bundle.actionsData === 'object') {
       actionEngine.importBundle(bundle.actionsData);
@@ -3851,7 +3978,7 @@ httpServer.listen(DASHBOARD_PORT, () => {
   console.log('');
   const detected = gameDetect.scan();
   console.log(`  🎯 Available games (${detected.length}): ${detected.map(g => g.name).join(', ')}`);
-  console.log(`  🗂️  Active Game:     ${effectMap.getConfig().activeGameId} [Preset: ${effectMap.getConfig().activePresetId}]`);
+  console.log(`  🗂️  Active Game:     ${effectMap.config?.activeGameId || 'CarJunkyard'} [Preset: ${effectMap.config?.activePresetId || 'default'}]`);
   console.log('');
 
   // Auto-connect if username is set in .env
@@ -3889,6 +4016,14 @@ function flushPendingStores() {
   try { voicemodDriver?.flushSaveSync(); } catch {}
 }
 function shutdownServices() {
+  if (statsBroadcastTimer) {
+    clearTimeout(statsBroadcastTimer);
+    statsBroadcastTimer = null;
+  }
+  try { httpBridgeDriver?.stop?.(); } catch {}
+  try { audioTtsDriver?.destroy?.(); } catch {}
+  try { widgetManager?.destroy?.(); } catch {}
+  try { pointsManager?.destroy?.(); } catch {}
   try { relayClientDriver?.stop(); } catch {}
   try { intervalScheduler?.destroy(); } catch {}
   flushPendingStores();

@@ -225,7 +225,7 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
           }
           const payload = JSON.stringify(msg.data);
           for (const viewer of currentEntry.viewers) {
-            if (viewer.readyState === WebSocket.OPEN) {
+            if (viewer.readyState === WebSocket.OPEN && viewer.bufferedAmount <= 2 * 1024 * 1024) {
               try { viewer.send(payload); } catch {}
             }
           }
@@ -371,6 +371,16 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
 
       entry.pendingHttp.set(reqId, { res, timer });
 
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          const p = entry.pendingHttp.get(reqId);
+          if (p) {
+            clearTimeout(p.timer);
+            entry.pendingHttp.delete(reqId);
+          }
+        }
+      });
+
       const forwardHeaders = {};
       for (const k of ['content-type', 'accept', 'x-agiva-pin', 'user-agent', 'x-signature', 'saweria-callback-signature', 'x-webhook-secret', 'x-agiva-secret', 'x-donation-secret', 'x-saweria-token', 'authorization']) {
         if (req.headers[k]) forwardHeaders[k] = req.headers[k];
@@ -440,6 +450,10 @@ function createRelayHub({ relaySecret = process.env.RELAY_SECRET || '' } = {}) {
           return;
         }
         chunks.push(c);
+      });
+      req.on('error', () => {
+        aborted = true;
+        chunks.length = 0;
       });
       req.on('end', () => {
         if (!aborted) dispatchProxy(Buffer.concat(chunks));

@@ -154,6 +154,10 @@ html, body {
 }
 
 .screen-alert-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   background: var(--ov-bg);
   border: 2px solid var(--ov-accent);
   border-radius: var(--ov-radius);

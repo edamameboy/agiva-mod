@@ -167,7 +167,7 @@ function handleServerMsg(msg) {
       if (msg.actionsData) {
         actionsData = msg.actionsData;
         renderActionsAndMatrix();
-        renderConfigurator();
+        safeRenderConfigurator();
         renderWidgetsTab(false);
       }
       break;
@@ -591,6 +591,9 @@ function renderGameSelector(gamesData) {
 
 async function selectActiveGame(gameId, presetId = 'default') {
   if (gameDropdown) gameDropdown.style.display = 'none';
+  if (typeof configAutoSaveDirty !== 'undefined' && (configAutoSaveDirty || configAutoSaveTimer || configAutoSaveInFlight)) {
+    await flushConfigAutoSave();
+  }
   try {
     const res = await api('POST', '/api/games/select', { gameId, presetId });
     if (res.success) {
@@ -622,6 +625,9 @@ document.getElementById('preset-select')?.addEventListener('change', (e) => {
 document.getElementById('btn-new-preset')?.addEventListener('click', async () => {
   const name = prompt('Masukkan nama Preset baru (akan menyalin konfigurasi saat ini):', 'Mode Rusuh / Subathon');
   if (!name || !name.trim()) return;
+  if (typeof configAutoSaveDirty !== 'undefined' && (configAutoSaveDirty || configAutoSaveTimer || configAutoSaveInFlight)) {
+    await flushConfigAutoSave();
+  }
   const activeId = config?.activeGameId || appState.activeGameId || 'CarJunkyard';
   collectAllConfiguratorTables();
   const res = await api('POST', `/api/games/${encodeURIComponent(activeId)}/presets`, {
@@ -650,6 +656,7 @@ document.getElementById('btn-delete-preset')?.addEventListener('click', async ()
   if (!confirm(`Hapus preset "${presetId}"?`)) return;
   const res = await api('DELETE', `/api/games/${encodeURIComponent(activeId)}/presets/${encodeURIComponent(presetId)}`);
   if (res.success) {
+    cancelPendingConfigAutoSave();
     config = res.config;
     games = res.games;
     appState.activePresetId = res.activePresetId;
@@ -707,6 +714,7 @@ presetFileInput?.addEventListener('change', async (e) => {
       presetData: parsed
     });
     if (res.success) {
+      cancelPendingConfigAutoSave();
       config = res.config;
       games = res.games;
       appState.activePresetId = res.activePresetId;
@@ -839,6 +847,18 @@ document.getElementById('btn-submit-new-game')?.addEventListener('click', async 
 // Open Add Effect Modal
 function openAddEffectModal() {
   const activeGame = getActiveGameObj();
+  const labelEl = document.getElementById('new-eff-label');
+  const idEl = document.getElementById('new-eff-id');
+  const durEl = document.getElementById('new-eff-duration');
+  const macroEl = document.getElementById('new-eff-macro');
+  const cmdEl = document.getElementById('new-eff-cmd');
+  const descEl = document.getElementById('new-eff-desc');
+  if (labelEl) labelEl.value = '';
+  if (idEl) { idEl.value = ''; delete idEl.dataset.touched; }
+  if (durEl) durEl.value = '500';
+  if (macroEl) macroEl.value = '';
+  if (cmdEl) cmdEl.value = '';
+  if (descEl) descEl.value = '';
   if (activeGame) {
     document.getElementById('new-eff-driver').value = activeGame.driver || 'keystroke';
     toggleEffectDriverFields();
@@ -878,6 +898,9 @@ document.getElementById('btn-submit-new-effect')?.addEventListener('click', asyn
 
   if (!label || !id) return toast('Nama dan ID Efek wajib diisi', 'error');
 
+  if (configAutoSaveDirty || configAutoSaveTimer || configAutoSaveInFlight) {
+    await flushConfigAutoSave();
+  }
   const res = await api('POST', `/api/games/${encodeURIComponent(activeId)}/effects`, {
     id,
     label,
@@ -1024,7 +1047,7 @@ document.getElementById('btn-update-gifts')?.addEventListener('click', async () 
       giftsData = res.gifts;
       renderGiftsTab();
       if (document.getElementById('tab-configurator').classList.contains('active')) {
-        renderConfigurator();
+        safeRenderConfigurator();
       }
       toast(`Berhasil memperbarui ${res.count || res.gifts.length} data gift!`, 'success');
     } else {
@@ -1070,9 +1093,16 @@ function getFirstEffectId() {
 
 function buildEffectSelect(selected, name) {
   const opts = getEffectOptions();
+  const hasSavedMissing = Boolean(
+    selected &&
+    selected !== '__none__' &&
+    selected !== '__random__' &&
+    !opts.some(o => o.id === selected)
+  );
   return `<select class="tier-effect-select" name="${esc(name)}">
     <option value="__none__" ${selected === '__none__' ? 'selected' : ''}>🚫 Nonaktif / Tanpa Efek Game (Hanya Multi-Action)</option>
     <option value="__random__" ${selected === '__random__' ? 'selected' : ''}>🎲 ACAK / GACHA (Semua Efek Game)</option>
+    ${hasSavedMissing ? `<option value="${esc(selected)}" selected>⚠️ ${esc(selected)} (Tersimpan)</option>` : ''}
     ${opts.map(o => `<option value="${esc(o.id)}" ${o.id === selected ? 'selected' : ''}>${esc(o.label)} (${esc(o.id)})</option>`).join('')}
   </select>`;
 }
@@ -1084,14 +1114,18 @@ function buildChainCell(rowObj = {}) {
   const actionId = rowObj.actionId || '';
   const spinWheel = Boolean(rowObj.spinWheel);
   const screen = rowObj.overlayScreen !== undefined ? Number(rowObj.overlayScreen) : 1;
+  const hasMissingSound = Boolean(soundId && !sounds.some(s => s.id === soundId));
+  const hasMissingAction = Boolean(actionId && !actions.some(a => a.id === actionId));
   return `
     <div class="chain-mini-wrap">
       <select class="tier-label-input" data-field="soundId" title="Putar Soundboard" style="max-width:120px">
         <option value="">🔇 Tanpa Sound</option>
+        ${hasMissingSound ? `<option value="${esc(soundId)}" selected>⚠️ ${esc(soundId)} (Tersimpan)</option>` : ''}
         ${sounds.map(s => `<option value="${esc(s.id)}" ${s.id === soundId ? 'selected' : ''}>🎵 ${esc(s.name)}</option>`).join('')}
       </select>
       <select class="tier-label-input" data-field="actionId" title="Jalankan Multi-Step Action" style="max-width:130px">
         <option value="">⚡ Tanpa Action</option>
+        ${hasMissingAction ? `<option value="${esc(actionId)}" selected>⚠️ ${esc(actionId)} (Tersimpan)</option>` : ''}
         ${actions.map(a => `<option value="${esc(a.id)}" ${a.id === actionId ? 'selected' : ''}>⚡ ${esc(a.name)}</option>`).join('')}
       </select>
       <select class="tier-label-input" data-field="overlayScreen" title="Target Layar Overlay" style="max-width:105px">
@@ -1356,6 +1390,7 @@ document.getElementById('gift-picker-grid')?.addEventListener('click', (e) => {
     `;
   }
   closeModal('modal-gift-picker');
+  scheduleConfigAutoSave(150);
 });
 
 document.getElementById('btn-gg-modal-save')?.addEventListener('click', async () => {
@@ -1395,7 +1430,8 @@ function renderGiftTable() {
   tbody.innerHTML = '';
   (config.giftMappings || []).forEach((tier, i) => {
     const tr = document.createElement('tr');
-    tr.dataset.idx = i;
+    tr.dataset.rowIdx = i;
+    tr.dataset.rowId = tier.id || '';
     tr.innerHTML = `
       <td><input class="tier-label-input" value="${esc(tier.label)}" data-field="label"></td>
       <td>${buildGiftSelect(tier.giftId)}</td>
@@ -1418,6 +1454,8 @@ function renderCoinTierTable() {
   if (!config.coinTiers) config.coinTiers = [];
   config.coinTiers.forEach((tier, i) => {
     const tr = document.createElement('tr');
+    tr.dataset.rowIdx = i;
+    tr.dataset.rowId = tier.id || '';
     tr.innerHTML = `
       <td><input class="tier-num-input" type="number" data-field="minCoins" value="${tier.minCoins ?? 1}" min="1" style="width:90px"></td>
       <td><input class="tier-num-input" type="number" data-field="maxCoins" value="${tier.maxCoins ?? 99}" min="1" style="width:105px"></td>
@@ -1445,6 +1483,7 @@ function renderChatCmdTable() {
         ? cmd.specificUsers.join(', ')
         : (cmd.specificUsers || ''));
     const tr = document.createElement('tr');
+    tr.dataset.rowIdx = i;
     tr.innerHTML = `
       <td><input class="tier-label-input" data-field="command" value="${esc(cmd.command || '!aksi')}" placeholder="!lompat" style="max-width:110px"></td>
       <td>
@@ -1569,43 +1608,49 @@ window.testRowEffect = (btnEl, source) => {
   window.testEffect(effectId, source, chainActions);
 };
 
-// Row Deletions & Additions
-window.deleteTier = (i) => { collectAllConfiguratorTables(); config.giftMappings.splice(i, 1); renderGiftTable(); };
-window.deleteCoinTier = (i) => { collectAllConfiguratorTables(); config.coinTiers.splice(i, 1); renderCoinTierTable(); };
-window.deleteChatCmd = (i) => { collectAllConfiguratorTables(); config.chatCommands.splice(i, 1); renderChatCmdTable(); };
-window.deleteDonationTier = (i) => { collectAllConfiguratorTables(); config.donationTiers.splice(i, 1); renderDonationTable(); };
-window.deleteEventRow = (i) => { collectAllConfiguratorTables(); config.socialEvents.splice(i, 1); renderEventRows(); };
-window.deleteLikeRow = (i) => { collectAllConfiguratorTables(); config.eventMappings.like.thresholds.splice(i, 1); renderLikeTable(); };
+// Row Deletions & Additions (with Auto-Save)
+window.deleteTier = (i) => { collectAllConfiguratorTables(); config.giftMappings.splice(i, 1); renderGiftTable(); scheduleConfigAutoSave(150); };
+window.deleteCoinTier = (i) => { collectAllConfiguratorTables(); config.coinTiers.splice(i, 1); renderCoinTierTable(); scheduleConfigAutoSave(150); };
+window.deleteChatCmd = (i) => { collectAllConfiguratorTables(); config.chatCommands.splice(i, 1); renderChatCmdTable(); scheduleConfigAutoSave(150); };
+window.deleteDonationTier = (i) => { collectAllConfiguratorTables(); config.donationTiers.splice(i, 1); renderDonationTable(); scheduleConfigAutoSave(150); };
+window.deleteEventRow = (i) => { collectAllConfiguratorTables(); config.socialEvents.splice(i, 1); renderEventRows(); scheduleConfigAutoSave(150); };
+window.deleteLikeRow = (i) => { collectAllConfiguratorTables(); config.eventMappings.like.thresholds.splice(i, 1); renderLikeTable(); scheduleConfigAutoSave(150); };
 
 document.getElementById('btn-add-tier')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.giftMappings.push({ id: `tier_${Date.now()}`, label: 'New Gift Tier', giftId: 5655, effectId: getFirstEffectId(), multiplyByRepeat: true, enabled: true });
   renderGiftTable();
+  scheduleConfigAutoSave(150);
 });
 document.getElementById('btn-add-cointier')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.coinTiers.push({ id: `coin_${Date.now()}`, minCoins: 1, maxCoins: 10, effectId: getFirstEffectId(), enabled: true });
   renderCoinTierTable();
+  scheduleConfigAutoSave(150);
 });
 document.getElementById('btn-add-chatcmd')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.chatCommands.push({ command: '!aksi', cooldown: 10, effectId: getFirstEffectId(), enabled: true });
   renderChatCmdTable();
+  scheduleConfigAutoSave(150);
 });
 document.getElementById('btn-add-donation')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.donationTiers.push({ label: 'Donasi Rp 10.000+', minAmount: 10000, effectId: getFirstEffectId(), enabled: true });
   renderDonationTable();
+  scheduleConfigAutoSave(150);
 });
 document.getElementById('btn-add-event')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.socialEvents.push({ eventType: 'follow', effectId: getFirstEffectId(), enabled: true });
   renderEventRows();
+  scheduleConfigAutoSave(150);
 });
 document.getElementById('btn-add-threshold')?.addEventListener('click', () => {
   collectAllConfiguratorTables();
   config.eventMappings.like.thresholds.push({ count: 100, effectId: getFirstEffectId(), enabled: true });
   renderLikeTable();
+  scheduleConfigAutoSave(150);
 });
 
 function collectAllConfiguratorTables() {
@@ -1618,21 +1663,177 @@ function collectAllConfiguratorTables() {
   collectLikeTable();
 }
 
-document.getElementById('btn-save-config')?.addEventListener('click', async () => {
-  collectAllConfiguratorTables();
-  const res = await api('PUT', '/api/config', config);
-  if (res.success) {
-    config = res.config || config;
-    toast(`Preset "${config.activePresetId}" untuk ${config.activeGameId} berhasil disimpan!`, 'success');
-  } else {
-    toast(res.error || 'Gagal menyimpan konfigurasi', 'error');
+// ─── Serialized Debounced Auto-Save Engine (Configurator & Queue) ───
+let configAutoSaveTimer = null;
+let configAutoSaveInFlight = false;
+let configAutoSaveQueued = false;
+let configAutoSaveDirty = false;
+let configAutoSavePromise = null;
+
+function cancelPendingConfigAutoSave() {
+  if (configAutoSaveTimer) {
+    clearTimeout(configAutoSaveTimer);
+    configAutoSaveTimer = null;
   }
+  configAutoSaveDirty = false;
+  setConfigAutoSaveStatus('saved', '✓ Auto-Save Aktif');
+}
+
+function safeRenderConfigurator() {
+  if (config && (configAutoSaveDirty || configAutoSaveTimer)) {
+    collectAllConfiguratorTables();
+  }
+  renderConfigurator();
+}
+
+function setConfigAutoSaveStatus(state, label) {
+  const pill = document.getElementById('config-autosave-status');
+  if (!pill) return;
+  pill.classList.remove('is-saving', 'is-saved', 'is-error');
+  if (state === 'saving') pill.classList.add('is-saving');
+  else if (state === 'error') pill.classList.add('is-error');
+  else pill.classList.add('is-saved');
+  pill.textContent = label;
+}
+
+function collectQueueSettingsIntoConfig() {
+  if (!config) return;
+  const qSizeEl = document.getElementById('queue-size');
+  const qDelayEl = document.getElementById('queue-delay');
+  const qDropEl = document.getElementById('queue-drop');
+  if (!qSizeEl && !qDelayEl && !qDropEl) return;
+  if (!config.queueSettings) config.queueSettings = {};
+  if (qSizeEl) config.queueSettings.maxQueueSize = parseInt(qSizeEl.value, 10) || 100;
+  if (qDelayEl) config.queueSettings.minDelayBetweenEffects = Math.max(0, parseInt(qDelayEl.value, 10) || 0);
+  if (qDropEl) config.queueSettings.dropOnFull = qDropEl.value === 'true';
+}
+
+function scheduleConfigAutoSave(delayMs = 500) {
+  if (!config) return;
+  configAutoSaveDirty = true;
+  setConfigAutoSaveStatus('saving', '⏳ Menyimpan...');
+  if (configAutoSaveTimer) clearTimeout(configAutoSaveTimer);
+  configAutoSaveTimer = setTimeout(() => {
+    configAutoSaveTimer = null;
+    flushConfigAutoSave({ showToast: false });
+  }, delayMs);
+}
+
+async function flushConfigAutoSave({ showToast = false } = {}) {
+  if (configAutoSaveTimer) {
+    clearTimeout(configAutoSaveTimer);
+    configAutoSaveTimer = null;
+  }
+  if (!config) return { success: false, error: 'Config belum dimuat' };
+
+  if (configAutoSaveInFlight) {
+    configAutoSaveQueued = true;
+    await configAutoSavePromise;
+    return { success: !configAutoSaveDirty };
+  }
+
+  configAutoSaveInFlight = true;
+  let lastRes = { success: true };
+
+  configAutoSavePromise = (async () => {
+    try {
+      do {
+        configAutoSaveQueued = false;
+        collectAllConfiguratorTables();
+        collectQueueSettingsIntoConfig();
+        setConfigAutoSaveStatus('saving', '⏳ Menyimpan...');
+        const res = await api('PUT', '/api/config', config);
+        lastRes = res || { success: false };
+        if (res && res.success) {
+          if (res.config) {
+            config = res.config;
+          }
+          if (!configAutoSaveQueued) {
+            configAutoSaveDirty = false;
+            setConfigAutoSaveStatus('saved', '✓ Tersimpan otomatis');
+          }
+        } else {
+          setConfigAutoSaveStatus('error', '⚠️ Gagal simpan');
+          toast(res?.error || 'Gagal menyimpan konfigurasi', 'error');
+        }
+      } while (configAutoSaveQueued);
+
+      if (showToast && lastRes?.success) {
+        toast(`Preset "${config.activePresetId}" untuk ${config.activeGameId} berhasil disimpan!`, 'success');
+      }
+    } catch (err) {
+      lastRes = { success: false, error: err.message };
+      setConfigAutoSaveStatus('error', '⚠️ Gagal simpan');
+      toast(err.message || 'Gagal menyimpan konfigurasi', 'error');
+    } finally {
+      configAutoSaveInFlight = false;
+      configAutoSavePromise = null;
+    }
+  })();
+
+  await configAutoSavePromise;
+  return lastRes;
+}
+
+// Delegated auto-save listeners for all Configurator tables
+(() => {
+  const sections = document.querySelector('#tab-configurator .config-sections');
+  if (!sections) return;
+  const tableSelector = '#gift-rows, #coin-rows, #chatcmd-rows, #donation-rows, #event-rows, #like-rows';
+  sections.addEventListener('change', (e) => {
+    const target = e.target;
+    if (!target?.closest(tableSelector)) return;
+    if (target.matches('select, input[type="checkbox"]')) {
+      scheduleConfigAutoSave(200);
+    }
+  });
+  sections.addEventListener('input', (e) => {
+    const target = e.target;
+    if (!target?.closest(tableSelector)) return;
+    if (target.matches('input[type="text"], input[type="number"], input:not([type]), textarea')) {
+      scheduleConfigAutoSave(600);
+    }
+  });
+})();
+
+// Flush pending config edits when hiding/closing tab
+function flushConfigKeepalive() {
+  if (!config || (!configAutoSaveDirty && !configAutoSaveTimer)) return;
+  if (configAutoSaveTimer) {
+    clearTimeout(configAutoSaveTimer);
+    configAutoSaveTimer = null;
+  }
+  collectAllConfiguratorTables();
+  collectQueueSettingsIntoConfig();
+  configAutoSaveDirty = false;
+  try {
+    fetch('/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+      keepalive: true
+    }).catch(() => {});
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushConfigKeepalive();
+});
+window.addEventListener('pagehide', flushConfigKeepalive);
+
+document.getElementById('btn-save-config')?.addEventListener('click', () => {
+  flushConfigAutoSave({ showToast: true });
 });
 
 function collectGiftTableData() {
   const rows = document.querySelectorAll('#gift-rows tr');
+  const prevList = Array.isArray(config.giftMappings) ? config.giftMappings : [];
   config.giftMappings = [];
   rows.forEach((tr, i) => {
+    const rowId = tr.dataset.rowId || '';
+    const rowIdx = Number(tr.dataset.rowIdx);
+    const prev = (rowId && prevList.find(p => p && p.id === rowId))
+      || (Number.isInteger(rowIdx) && prevList[rowIdx])
+      || {};
     const labelInput = tr.querySelector('input[data-field="label"]');
     const giftIdInput = tr.querySelector('input[data-field="giftId"]');
     const effectSelect = tr.querySelector('.tier-effect-select');
@@ -1647,8 +1848,9 @@ function collectGiftTableData() {
     const spinWheel = tr.querySelector('input[data-field="spinWheel"]')?.checked ?? false;
     const enabled = tr.querySelector('input[data-field="enabled"]')?.checked ?? true;
     const rawGiftId = giftIdInput ? giftIdInput.value : '';
-    config.giftMappings.push({
-      id: `tier_${i + 1}`,
+    const entry = {
+      ...prev,
+      id: rowId || `tier_${i + 1}`,
       label: labelInput ? labelInput.value : `Tier ${i + 1}`,
       giftId: rawGiftId && !isNaN(rawGiftId) ? Number(rawGiftId) : rawGiftId,
       effectId: effectSelect ? effectSelect.value : getFirstEffectId(),
@@ -1660,16 +1862,24 @@ function collectGiftTableData() {
       overlayScreen,
       spinWheel,
       enabled
-    });
+    };
+    config.giftMappings.push(entry);
   });
 }
 
 function collectCoinTierData() {
   const rows = document.querySelectorAll('#coin-rows tr');
+  const prevList = Array.isArray(config.coinTiers) ? config.coinTiers : [];
   config.coinTiers = [];
   rows.forEach((tr, i) => {
-    const minCoins = parseInt(tr.querySelector('input[data-field="minCoins"]')?.value) || 1;
-    const maxCoins = parseInt(tr.querySelector('input[data-field="maxCoins"]')?.value) || 99;
+    const rowId = tr.dataset.rowId || '';
+    const rowIdx = Number(tr.dataset.rowIdx);
+    const prev = (rowId && prevList.find(p => p && p.id === rowId))
+      || (Number.isInteger(rowIdx) && prevList[rowIdx])
+      || {};
+    const minCoins = Math.max(1, parseInt(tr.querySelector('input[data-field="minCoins"]')?.value, 10) || 1);
+    const rawMax = parseInt(tr.querySelector('input[data-field="maxCoins"]')?.value, 10) || 99;
+    const maxCoins = Math.max(minCoins, rawMax);
     const effectId = tr.querySelector('.tier-effect-select')?.value || getFirstEffectId();
     const soundId = tr.querySelector('select[data-field="soundId"]')?.value || '';
     const actionId = tr.querySelector('select[data-field="actionId"]')?.value || '';
@@ -1678,24 +1888,29 @@ function collectCoinTierData() {
     const overlayScreen = Number.isNaN(parsedScreen) ? 0 : parsedScreen;
     const spinWheel = tr.querySelector('input[data-field="spinWheel"]')?.checked ?? false;
     const enabled = tr.querySelector('input[data-field="enabled"]')?.checked ?? true;
-    config.coinTiers.push({ id: `coin_${i + 1}`, minCoins, maxCoins, effectId, soundId, actionId, overlayScreen, spinWheel, enabled });
+    config.coinTiers.push({ ...prev, id: rowId || `coin_${i + 1}`, minCoins, maxCoins, effectId, soundId, actionId, overlayScreen, spinWheel, enabled });
   });
 }
 
 function collectChatCmdData() {
   const rows = document.querySelectorAll('#chatcmd-rows tr');
+  const prevList = Array.isArray(config.chatCommands) ? config.chatCommands : [];
   config.chatCommands = [];
-  rows.forEach(tr => {
+  rows.forEach((tr, i) => {
+    const rowIdx = Number(tr.dataset.rowIdx);
+    const prev = (Number.isInteger(rowIdx) && prevList[rowIdx]) || {};
     const command = tr.querySelector('input[data-field="command"]')?.value.trim() || '!aksi';
     const allowedRole = tr.querySelector('select[data-field="allowedRole"]')?.value || 'everyone';
     const allowedUsers = tr.querySelector('input[data-field="allowedUsers"]')?.value.trim() || '';
     const specificUsers = allowedUsers.split(',').map(s => s.trim()).filter(Boolean);
-    const minGifterLevel = parseInt(tr.querySelector('input[data-field="minGifterLevel"]')?.value) || 1;
-    const cooldown = parseInt(tr.querySelector('input[data-field="cooldown"]')?.value) || 0;
-    const userCooldown = parseInt(tr.querySelector('input[data-field="userCooldown"]')?.value) || 0;
+    const rawLv = parseInt(tr.querySelector('input[data-field="minGifterLevel"]')?.value, 10);
+    const minGifterLevel = Number.isFinite(rawLv) ? Math.max(0, rawLv) : 1;
+    const cooldown = Math.max(0, parseInt(tr.querySelector('input[data-field="cooldown"]')?.value, 10) || 0);
+    const userCooldown = Math.max(0, parseInt(tr.querySelector('input[data-field="userCooldown"]')?.value, 10) || 0);
     const effectId = tr.querySelector('.tier-effect-select')?.value || getFirstEffectId();
     const enabled = tr.querySelector('input[data-field="enabled"]')?.checked ?? true;
     config.chatCommands.push({
+      ...prev,
       command,
       allowedRole,
       allowedUsers,
@@ -1723,19 +1938,29 @@ function collectDonationData() {
 
 function collectEventRows() {
   const rows = document.querySelectorAll('#event-rows tbody tr');
+  const prevList = Array.isArray(config.socialEvents) ? config.socialEvents : [];
   config.socialEvents = [];
-  rows.forEach(tr => {
+  rows.forEach((tr, i) => {
     const typeSelect = tr.querySelector('select[data-field="eventType"]');
     const effectSelect = tr.querySelector('.tier-effect-select');
     const enabled = tr.querySelector('input[type="checkbox"]')?.checked ?? true;
     if (typeSelect && effectSelect) {
+      const prev = prevList[i] && prevList[i].eventType === typeSelect.value ? prevList[i] : {};
       config.socialEvents.push({
+        ...prev,
         eventType: typeSelect.value,
         effectId: effectSelect.value,
         enabled
       });
     }
   });
+  if (config.eventMappings && typeof config.eventMappings === 'object') {
+    for (const [k, v] of Object.entries(config.eventMappings)) {
+      if (k !== 'like' && v && typeof v === 'object' && 'enabled' in v) {
+        v.enabled = false;
+      }
+    }
+  }
 }
 
 function collectLikeTable() {
@@ -1989,11 +2214,12 @@ document.getElementById('btn-scan-windows')?.addEventListener('click', async () 
   }
 });
 
-document.getElementById('btn-save-driver-settings')?.addEventListener('click', async () => {
+let driverAutoSaveTimer = null;
+async function saveDriverSettings({ showToast = false } = {}) {
   const activeGame = getActiveGameObj();
   if (!activeGame) return;
-  const inputMethod = document.getElementById('driver-input-method').value;
-  const targetProcess = document.getElementById('driver-target-process').value.trim();
+  const inputMethod = document.getElementById('driver-input-method')?.value;
+  const targetProcess = document.getElementById('driver-target-process')?.value.trim() || '';
 
   const res = await api('POST', '/api/games/create', {
     ...activeGame,
@@ -2004,8 +2230,17 @@ document.getElementById('btn-save-driver-settings')?.addEventListener('click', a
     config = res.config;
     games = res.games;
     renderGameSelector(games);
-    toast(`Pengaturan driver untuk ${activeGame.name} disimpan!`, 'success');
+    if (showToast) toast(`Pengaturan driver untuk ${activeGame.name} disimpan!`, 'success');
   }
+}
+
+document.getElementById('btn-save-driver-settings')?.addEventListener('click', () => saveDriverSettings({ showToast: true }));
+document.getElementById('driver-input-method')?.addEventListener('change', () => saveDriverSettings({ showToast: false }));
+['input', 'change'].forEach(ev => {
+  document.getElementById('driver-target-process')?.addEventListener(ev, () => {
+    if (driverAutoSaveTimer) clearTimeout(driverAutoSaveTimer);
+    driverAutoSaveTimer = setTimeout(() => { driverAutoSaveTimer = null; saveDriverSettings({ showToast: false }); }, ev === 'change' ? 200 : 600);
+  });
 });
 
 document.getElementById('btn-copy-webhook')?.addEventListener('click', () => {
@@ -2019,43 +2254,79 @@ document.getElementById('btn-show-key')?.addEventListener('click', () => {
   inp.type = inp.type === 'password' ? 'text' : 'password';
 });
 
-document.getElementById('btn-save-key')?.addEventListener('click', async () => {
-  const key = document.getElementById('api-key-input').value;
+async function saveApiKeySetting({ showToast = false } = {}) {
+  const key = document.getElementById('api-key-input')?.value ?? '';
   await api('POST', '/api/apikey', { key });
-  toast('Eulerstream API Key saved!', 'success');
-});
+  if (showToast) toast('Eulerstream API Key saved!', 'success');
+}
+document.getElementById('btn-save-key')?.addEventListener('click', () => saveApiKeySetting({ showToast: true }));
+document.getElementById('api-key-input')?.addEventListener('change', () => saveApiKeySetting({ showToast: false }));
 
 document.getElementById('btn-show-session')?.addEventListener('click', () => {
   const inp = document.getElementById('session-id-input');
   inp.type = inp.type === 'password' ? 'text' : 'password';
 });
 
-document.getElementById('btn-save-session')?.addEventListener('click', async () => {
-  const session = document.getElementById('session-id-input').value;
+async function saveSessionIdSetting({ showToast = false } = {}) {
+  const session = document.getElementById('session-id-input')?.value ?? '';
   await api('POST', '/api/sessionid', { session });
-  toast('Session ID saved!', 'success');
-});
+  if (showToast) toast('Session ID saved!', 'success');
+}
+document.getElementById('btn-save-session')?.addEventListener('click', () => saveSessionIdSetting({ showToast: true }));
+document.getElementById('session-id-input')?.addEventListener('change', () => saveSessionIdSetting({ showToast: false }));
 
-document.getElementById('btn-save-webhook')?.addEventListener('click', async () => {
-  const url = document.getElementById('webhook-url').value;
-  const secret = document.getElementById('webhook-secret').value;
+let webhookAutoSaveTimer = null;
+async function saveWebhookSetting({ showToast = false } = {}) {
+  const url = document.getElementById('webhook-url')?.value ?? '';
+  const secret = document.getElementById('webhook-secret')?.value ?? '';
   await api('POST', '/api/webhook', { url, secret });
-  toast('Outgoing Webhook saved!', 'success');
+  if (showToast) toast('Outgoing Webhook saved!', 'success');
+}
+document.getElementById('btn-save-webhook')?.addEventListener('click', () => saveWebhookSetting({ showToast: true }));
+['webhook-url', 'webhook-secret'].forEach(id => {
+  ['input', 'change'].forEach(ev => {
+    document.getElementById(id)?.addEventListener(ev, () => {
+      if (webhookAutoSaveTimer) clearTimeout(webhookAutoSaveTimer);
+      webhookAutoSaveTimer = setTimeout(() => { webhookAutoSaveTimer = null; saveWebhookSetting({ showToast: false }); }, ev === 'change' ? 200 : 600);
+    });
+  });
 });
 
 document.getElementById('btn-save-queue')?.addEventListener('click', async () => {
-  if (!config.queueSettings) config.queueSettings = {};
-  config.queueSettings.maxQueueSize = parseInt(document.getElementById('queue-size').value) || 100;
-  config.queueSettings.minDelayBetweenEffects = parseInt(document.getElementById('queue-delay').value) || 500;
-  config.queueSettings.dropOnFull = document.getElementById('queue-drop').value === 'true';
-  await api('PUT', '/api/config', config);
-  toast('Queue settings saved!', 'success');
+  const res = await flushConfigAutoSave({ showToast: false });
+  if (res?.success) toast('Queue settings saved!', 'success');
+});
+['queue-size', 'queue-delay', 'queue-drop'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('change', () => scheduleConfigAutoSave(200));
+  if (el.tagName === 'INPUT') el.addEventListener('input', () => scheduleConfigAutoSave(450));
 });
 
 // ─── Batch A: Free Indonesian TTS & Soundboard ────────────
 const dashTtsQueue = [];
 let isPlayingDashTts = false;
 let currentDashboardTtsAudio = null;
+
+let dashTtsPlaybackGen = 0;
+const dashTtsPreloadMap = new Map();
+
+function preloadDashTtsUrl(url) {
+  if (!url) return;
+  if (dashTtsPreloadMap.has(url)) return;
+  while (dashTtsPreloadMap.size >= 6) {
+    const oldestKey = dashTtsPreloadMap.keys().next().value;
+    if (!oldestKey) break;
+    dashTtsPreloadMap.delete(oldestKey);
+  }
+  try {
+    const a = new Audio();
+    a.preload = 'auto';
+    a.src = url;
+    a.load();
+    dashTtsPreloadMap.set(url, a);
+  } catch {}
+}
 
 function handleDashboardTtsSpeak(payload) {
   if (!payload || !payload.text) return;
@@ -2067,12 +2338,17 @@ function handleDashboardTtsSpeak(payload) {
     dashTtsQueue.shift();
   }
   dashTtsQueue.push(payload);
+  if (isPlayingDashTts) {
+    const firstUrl = (Array.isArray(payload.audioUrls) && payload.audioUrls[0]) || payload.audioUrl;
+    if (firstUrl) preloadDashTtsUrl(firstUrl);
+  }
   processDashboardTtsQueue();
 }
 
 function processDashboardTtsQueue() {
   if (isPlayingDashTts || dashTtsQueue.length === 0) return;
   const payload = dashTtsQueue.shift();
+  const myGen = dashTtsPlaybackGen;
   isPlayingDashTts = true;
 
   const urls = Array.isArray(payload.audioUrls) && payload.audioUrls.length > 0
@@ -2083,12 +2359,16 @@ function processDashboardTtsQueue() {
   const playbackRate = Math.max(0.5, Math.min(2.0, Number(payload.rate ?? payload.speed ?? 1.0)));
 
   const finish = () => {
+    if (myGen !== dashTtsPlaybackGen) return;
     currentDashboardTtsAudio = null;
     isPlayingDashTts = false;
-    setTimeout(processDashboardTtsQueue, 120);
+    setTimeout(() => {
+      if (myGen === dashTtsPlaybackGen) processDashboardTtsQueue();
+    }, 30);
   };
 
   const fallbackSpeech = (textToSpeak) => {
+    if (myGen !== dashTtsPlaybackGen) return;
     if ('speechSynthesis' in window && textToSpeak) {
       try {
         const u = new SpeechSynthesisUtterance(textToSpeak);
@@ -2112,31 +2392,56 @@ function processDashboardTtsQueue() {
 
   let chunkIdx = 0;
   const playNextChunk = () => {
+    if (myGen !== dashTtsPlaybackGen) return;
     if (chunkIdx >= urls.length) {
       finish();
       return;
     }
-    const audio = new Audio(urls[chunkIdx]);
+    if (chunkIdx + 1 < urls.length) {
+      preloadDashTtsUrl(urls[chunkIdx + 1]);
+    }
+    const url = urls[chunkIdx];
+    let audio = dashTtsPreloadMap.get(url);
+    if (audio) {
+      dashTtsPreloadMap.delete(url);
+    } else {
+      audio = new Audio(url);
+      audio.preload = 'auto';
+    }
     audio.volume = normVol;
     audio.playbackRate = playbackRate;
     currentDashboardTtsAudio = audio;
 
     let settled = false;
+    let startWatchdog = null;
+    let maxCapTimer = null;
+    const clearTimers = () => {
+      if (startWatchdog) { clearTimeout(startWatchdog); startWatchdog = null; }
+      if (maxCapTimer) { clearTimeout(maxCapTimer); maxCapTimer = null; }
+    };
     const onDone = () => {
-      if (settled) return;
+      if (settled || myGen !== dashTtsPlaybackGen) return;
       settled = true;
+      clearTimers();
       chunkIdx++;
       playNextChunk();
     };
     const onErr = () => {
-      if (settled) return;
+      if (settled || myGen !== dashTtsPlaybackGen) return;
       settled = true;
+      clearTimers();
+      try { audio.pause(); } catch {}
       const remainingText = Array.isArray(payload.chunks) && payload.chunks.length > chunkIdx
         ? payload.chunks.slice(chunkIdx).join(' ')
         : payload.text;
       fallbackSpeech(remainingText);
     };
 
+    startWatchdog = setTimeout(onErr, 15000);
+    maxCapTimer = setTimeout(onDone, 45000);
+    audio.onplaying = () => {
+      if (startWatchdog) { clearTimeout(startWatchdog); startWatchdog = null; }
+    };
     audio.onended = onDone;
     audio.onerror = onErr;
     audio.play().catch(onErr);
@@ -2148,7 +2453,9 @@ function processDashboardTtsQueue() {
 const dashboardSoundAudios = new Set();
 
 function stopDashboardTts() {
+  dashTtsPlaybackGen++;
   dashTtsQueue.length = 0;
+  dashTtsPreloadMap.clear();
   isPlayingDashTts = false;
   if (currentDashboardTtsAudio) {
     try { currentDashboardTtsAudio.pause(); } catch {}
@@ -2308,7 +2615,8 @@ document.getElementById('tts-speed-range')?.addEventListener('input', (e) => {
   if (el) el.textContent = e.target.value;
 });
 
-document.getElementById('btn-tts-save')?.addEventListener('click', async () => {
+let ttsAutoSaveTimer = null;
+async function saveTtsSettings({ showToast = false } = {}) {
   const readChat = document.getElementById('tts-read-chat')?.checked ?? true;
   const prefixRaw = document.getElementById('tts-prefix-input')?.value.trim() || '';
   const specUsers = (document.getElementById('tts-specific-users')?.value || '')
@@ -2350,7 +2658,35 @@ document.getElementById('btn-tts-save')?.addEventListener('click', async () => {
   const res = await api('PUT', '/api/tts-sound/config', payload);
   if (res.success) {
     ttsSoundConfig = res.config;
-    toast('Pengaturan TTS diperbarui!', 'success');
+    if (showToast) toast('Pengaturan TTS diperbarui!', 'success');
+  }
+}
+
+function scheduleTtsAutoSave(delayMs = 450) {
+  if (ttsAutoSaveTimer) clearTimeout(ttsAutoSaveTimer);
+  ttsAutoSaveTimer = setTimeout(() => {
+    ttsAutoSaveTimer = null;
+    saveTtsSettings({ showToast: false });
+  }, delayMs);
+}
+
+document.getElementById('btn-tts-save')?.addEventListener('click', () => {
+  if (ttsAutoSaveTimer) { clearTimeout(ttsAutoSaveTimer); ttsAutoSaveTimer = null; }
+  saveTtsSettings({ showToast: true });
+});
+
+[
+  'tts-enabled-select', 'tts-engine-select', 'tts-lang-select', 'tts-edge-voice-select',
+  'tts-random-voice', 'tts-max-queue', 'tts-volume-range', 'tts-speed-range',
+  'tts-role-select', 'tts-prefix-input', 'tts-specific-users', 'tts-min-coins',
+  'tts-cooldown-sec', 'tts-read-chat', 'tts-read-gift', 'tts-read-donation',
+  'tts-include-username', 'tts-template-gift', 'tts-badwords'
+].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('change', () => scheduleTtsAutoSave(200));
+  if (el.matches('input[type="text"], input[type="number"], input[type="range"], input:not([type]), textarea')) {
+    el.addEventListener('input', () => scheduleTtsAutoSave(450));
   }
 });
 
@@ -3243,7 +3579,8 @@ document.getElementById('screen-config-select')?.addEventListener('change', () =
   syncScreenFormFromState(true);
 });
 
-document.getElementById('btn-screen-save')?.addEventListener('click', async () => {
+let screenAutoSaveTimer = null;
+async function saveScreenConfig({ showToast = false } = {}) {
   const id = document.getElementById('screen-config-select')?.value || '1';
   const payload = {
     position: document.getElementById('screen-pos-select')?.value || 'center',
@@ -3252,7 +3589,27 @@ document.getElementById('btn-screen-save')?.addEventListener('click', async () =
   };
   const res = await api('POST', `/api/widgets/screen/${encodeURIComponent(id)}`, payload);
   if (res.screen && widgetState?.screens) widgetState.screens[id] = res.screen;
-  toast(`Konfigurasi Screen ${id} disimpan!`, 'success');
+  if (showToast) toast(`Konfigurasi Screen ${id} disimpan!`, 'success');
+}
+
+document.getElementById('btn-screen-save')?.addEventListener('click', () => {
+  if (screenAutoSaveTimer) { clearTimeout(screenAutoSaveTimer); screenAutoSaveTimer = null; }
+  saveScreenConfig({ showToast: true });
+});
+
+['screen-pos-select', 'screen-duration-ms', 'screen-max-queue'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('change', () => {
+    if (screenAutoSaveTimer) clearTimeout(screenAutoSaveTimer);
+    screenAutoSaveTimer = setTimeout(() => { screenAutoSaveTimer = null; saveScreenConfig({ showToast: false }); }, 200);
+  });
+  if (el.tagName === 'INPUT') {
+    el.addEventListener('input', () => {
+      if (screenAutoSaveTimer) clearTimeout(screenAutoSaveTimer);
+      screenAutoSaveTimer = setTimeout(() => { screenAutoSaveTimer = null; saveScreenConfig({ showToast: false }); }, 500);
+    });
+  }
 });
 
 document.getElementById('btn-win-plus')?.addEventListener('click', () => api('POST', '/api/widgets/winlose', { action: 'add_win' }));
@@ -3313,7 +3670,8 @@ function renderCompatPorts() {
   });
 }
 
-document.getElementById('btn-save-compat-ports')?.addEventListener('click', async () => {
+let compatAutoSaveTimer = null;
+async function saveCompatPortsSettings({ showToast = false } = {}) {
   const enabled = document.getElementById('compat-enabled-master')?.checked ?? true;
   const ports = {
     wsRaw62024: { enabled: document.getElementById('compat-port-62024')?.checked ?? true },
@@ -3325,8 +3683,18 @@ document.getElementById('btn-save-compat-ports')?.addEventListener('click', asyn
   if (res.success) {
     compatPortsStatus = res.status;
     renderCompatPorts();
-    toast('Status Port Kompatibilitas (:62024/:62025/:62030/:21213) berhasil diperbarui!', 'success');
+    if (showToast) toast('Status Port Kompatibilitas (:62024/:62025/:62030/:21213) berhasil diperbarui!', 'success');
   }
+}
+document.getElementById('btn-save-compat-ports')?.addEventListener('click', () => {
+  if (compatAutoSaveTimer) { clearTimeout(compatAutoSaveTimer); compatAutoSaveTimer = null; }
+  saveCompatPortsSettings({ showToast: true });
+});
+['compat-enabled-master', 'compat-port-62024', 'compat-port-62025', 'compat-port-62030', 'compat-port-21213'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    if (compatAutoSaveTimer) clearTimeout(compatAutoSaveTimer);
+    compatAutoSaveTimer = setTimeout(() => { compatAutoSaveTimer = null; saveCompatPortsSettings({ showToast: false }); }, 250);
+  });
 });
 
 function updateSaweriaBadge(saw) {
@@ -3337,7 +3705,8 @@ function updateSaweriaBadge(saw) {
   badge.style.background = st === 'CONNECTED' ? '#55efc4' : (st === 'ERROR' ? '#ff7675' : '#dfe6e9');
 }
 
-document.getElementById('btn-save-donation-config')?.addEventListener('click', async () => {
+let donationAutoSaveTimer = null;
+async function saveDonationSettings({ showToast = false } = {}) {
   const idrPerCoin = Number(document.getElementById('donation-idr-per-coin')?.value || 250);
   const saweriaEnabled = document.getElementById('saweria-enabled-select')?.value === 'true';
   const streamKey = document.getElementById('saweria-stream-key')?.value.trim() || '';
@@ -3350,7 +3719,25 @@ document.getElementById('btn-save-donation-config')?.addEventListener('click', a
   if (res.success) {
     const saw = res.status?.platforms?.saweria || res.status?.saweria;
     updateSaweriaBadge(saw);
-    toast('Konfigurasi Direct Donation & Kurs Koin disimpan!', 'success');
+    if (showToast) toast('Konfigurasi Direct Donation & Kurs Koin disimpan!', 'success');
+  }
+}
+document.getElementById('btn-save-donation-config')?.addEventListener('click', () => {
+  if (donationAutoSaveTimer) { clearTimeout(donationAutoSaveTimer); donationAutoSaveTimer = null; }
+  saveDonationSettings({ showToast: true });
+});
+['donation-idr-per-coin', 'saweria-enabled-select', 'saweria-stream-key'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('change', () => {
+    if (donationAutoSaveTimer) clearTimeout(donationAutoSaveTimer);
+    donationAutoSaveTimer = setTimeout(() => { donationAutoSaveTimer = null; saveDonationSettings({ showToast: false }); }, 250);
+  });
+  if (el.tagName === 'INPUT') {
+    el.addEventListener('input', () => {
+      if (donationAutoSaveTimer) clearTimeout(donationAutoSaveTimer);
+      donationAutoSaveTimer = setTimeout(() => { donationAutoSaveTimer = null; saveDonationSettings({ showToast: false }); }, 500);
+    });
   }
 });
 
@@ -4090,15 +4477,21 @@ async function init() {
 
   connectWS();
 
+  let lastQueueSig = '';
   setInterval(async () => {
+    if (document.hidden) return;
     try {
       const q = await api('GET', '/api/queue');
+      const items = q.items || [];
+      const sig = `${q.queued || 0}|${items.map(i => `${i.effectId}:${i.user}`).join(',')}`;
+      if (sig === lastQueueSig) return;
+      lastQueueSig = sig;
       document.getElementById('stat-queue').textContent = q.queued || 0;
       const ql = document.getElementById('queue-list');
-      if (q.queued === 0) {
+      if ((q.queued || 0) === 0) {
         ql.innerHTML = '<div class="queue-empty">Queue empty</div>';
       } else {
-        ql.innerHTML = (q.items || []).map(i =>
+        ql.innerHTML = items.map(i =>
           `<div class="queue-item"><span class="qi-effect">${esc(i.effectId)}</span><span class="qi-user">${esc(i.user)}</span></div>`
         ).join('');
       }
@@ -4205,7 +4598,7 @@ window.deleteActionById = async (id) => {
   if (res.success) {
     actionsData = await api('GET', '/api/actions');
     renderActionsAndMatrix();
-    renderConfigurator();
+    safeRenderConfigurator();
     renderWidgetsTab(false);
     toast('Action dihapus.', 'info');
   }
@@ -4219,21 +4612,28 @@ function renderStepFieldsHtml(step = {}) {
   const goals = ['custom_1', 'custom_2', 'custom_3', 'coins', 'likes', 'followers', 'donations', 'shares', 'subscribers'];
 
   switch (type) {
-    case 'game_effect':
+    case 'game_effect': {
+      const hasMissingEff = Boolean(step.effectId && step.effectId !== '__random__' && !effOpts.some(o => o.id === step.effectId));
       return `
         <select class="form-input" data-sfield="effectId" style="flex:2; min-width:160px;">
+          <option value="__random__" ${step.effectId === '__random__' ? 'selected' : ''}>🎲 ACAK / GACHA (Semua Efek Game)</option>
+          ${hasMissingEff ? `<option value="${esc(step.effectId)}" selected>⚠️ ${esc(step.effectId)} (Tersimpan)</option>` : ''}
           ${effOpts.map(o => `<option value="${esc(o.id)}" ${o.id === step.effectId ? 'selected' : ''}>${esc(o.label)} (${esc(o.id)})</option>`).join('')}
         </select>
       `;
+    }
     case 'delay':
       return `<input type="number" class="form-input" data-sfield="ms" value="${Number(step.ms) || 500}" min="50" max="30000" placeholder="Durasi ms" style="max-width:140px;"> <span class="action-card-meta">ms</span>`;
-    case 'sound':
+    case 'sound': {
+      const hasMissingSound = Boolean(step.soundId && !sounds.some(s => s.id === step.soundId));
       return `
         <select class="form-input" data-sfield="soundId" style="flex:2;">
+          ${hasMissingSound ? `<option value="${esc(step.soundId)}" selected>⚠️ ${esc(step.soundId)} (Tersimpan)</option>` : ''}
           ${sounds.map(s => `<option value="${esc(s.id)}" ${s.id === step.soundId ? 'selected' : ''}>🎵 ${esc(s.name)}</option>`).join('')}
         </select>
         <input type="number" class="form-input" data-sfield="screen" value="${Number(step.screen) || 1}" min="1" max="5" title="Screen 1-5" style="max-width:75px;">
       `;
+    }
     case 'tts':
       return `
         <input type="text" class="form-input" data-sfield="template" value="${esc(step.template || 'Terima kasih atas dukungannya!')}" placeholder="Teks / {nickname}, {comment}, {giftname}" style="flex:2; min-width:180px;">
@@ -4248,6 +4648,8 @@ function renderStepFieldsHtml(step = {}) {
         <input type="text" class="form-input" data-sfield="title" value="${esc(step.title || '{nickname}')}" placeholder="Judul Alert" style="flex:1; min-width:110px;">
         <input type="text" class="form-input" data-sfield="subtitle" value="${esc(step.subtitle || '')}" placeholder="Subjudul" style="flex:1; min-width:110px;">
         <input type="text" class="form-input" data-sfield="mediaUrl" value="${esc(step.mediaUrl || '')}" placeholder="URL /media/..." style="flex:1; min-width:120px;">
+        <input type="hidden" data-sfield="soundUrl" value="${esc(step.soundUrl || '')}">
+        <input type="hidden" data-sfield="color" value="${esc(step.color || '')}">
         <button type="button" class="btn-sm btn-pick-step-media">🗂️</button>
         <input type="number" class="form-input" data-sfield="durationMs" value="${Number(step.durationMs) || 4000}" min="500" max="30000" title="Durasi ms" style="max-width:85px;">
       `;
@@ -4368,6 +4770,7 @@ document.getElementById('btn-action-save')?.addEventListener('click', async () =
   const priority = document.getElementById('action-edit-priority')?.value || 'normal';
 
   const rows = Array.from(document.querySelectorAll('#action-steps-container .action-step-row'));
+  if (rows.length === 0) return toast('Tambahkan minimal 1 step pada Action!', 'error');
   const steps = rows.map(row => {
     const type = row.querySelector('[data-sfield="type"]')?.value || 'delay';
     const get = (f) => row.querySelector(`[data-sfield="${f}"]`);
@@ -4387,6 +4790,8 @@ document.getElementById('btn-action-save')?.addEventListener('click', async () =
           title: get('title')?.value || '',
           subtitle: get('subtitle')?.value || '',
           mediaUrl: get('mediaUrl')?.value || '',
+          soundUrl: get('soundUrl')?.value || '',
+          color: get('color')?.value || '',
           durationMs: Number(get('durationMs')?.value) || 4000
         };
       case 'obs_scene':
@@ -4420,7 +4825,7 @@ document.getElementById('btn-action-save')?.addEventListener('click', async () =
   if (res.success && res.data) {
     actionsData = res.data;
     renderActionsAndMatrix();
-    renderConfigurator();
+    safeRenderConfigurator();
     renderWidgetsTab(false);
     closeModal('modal-action-builder');
     toast(`Action "${name}" disimpan!`, 'success');
@@ -4438,9 +4843,13 @@ function openEventRuleEditor(rule = null) {
   document.getElementById('rule-event-type').value = rule?.eventType || 'gift';
   document.getElementById('rule-gift-id').value = rule?.giftId || '';
   document.getElementById('rule-min-coins').value = rule?.minCoins ?? 0;
+  const maxCoinsEl = document.getElementById('rule-max-coins');
+  if (maxCoinsEl) maxCoinsEl.value = rule?.maxCoins ?? 0;
   document.getElementById('rule-min-amount').value = rule?.minAmount ?? 0;
   document.getElementById('rule-command').value = rule?.command || '';
   document.getElementById('rule-role').value = rule?.allowedRole || 'everyone';
+  const minGifterEl = document.getElementById('rule-min-gifter');
+  if (minGifterEl) minGifterEl.value = rule?.minGifterLevel ?? 1;
   document.getElementById('rule-cooldown').value = rule?.cooldownSec ?? 0;
   document.getElementById('rule-allowed-users').value = rule?.allowedUsers || '';
   document.getElementById('rule-enabled').checked = rule ? rule.enabled !== false : true;
@@ -4478,16 +4887,22 @@ window.deleteEventRule = async (id) => {
 
 document.getElementById('btn-save-event-rule')?.addEventListener('click', async () => {
   const actionIds = Array.from(document.querySelectorAll('#rule-actions-checks input:checked')).map(c => c.value);
+  if (actionIds.length === 0) {
+    return toast('Pilih minimal 1 Target Action untuk Event Rule ini!', 'error');
+  }
+  const rawMinGifter = parseInt(document.getElementById('rule-min-gifter')?.value, 10);
   const payload = {
     id: document.getElementById('rule-edit-id')?.value.trim() || undefined,
     name: document.getElementById('rule-name')?.value.trim() || undefined,
     eventType: document.getElementById('rule-event-type')?.value || 'gift',
     giftId: document.getElementById('rule-gift-id')?.value.trim() || '',
-    minCoins: Number(document.getElementById('rule-min-coins')?.value) || 0,
-    minAmount: Number(document.getElementById('rule-min-amount')?.value) || 0,
+    minCoins: Math.max(0, Number(document.getElementById('rule-min-coins')?.value) || 0),
+    maxCoins: Math.max(0, Number(document.getElementById('rule-max-coins')?.value) || 0),
+    minAmount: Math.max(0, Number(document.getElementById('rule-min-amount')?.value) || 0),
     command: document.getElementById('rule-command')?.value.trim() || '',
     allowedRole: document.getElementById('rule-role')?.value || 'everyone',
-    cooldownSec: Number(document.getElementById('rule-cooldown')?.value) || 0,
+    minGifterLevel: Number.isFinite(rawMinGifter) ? Math.max(0, rawMinGifter) : 1,
+    cooldownSec: Math.max(0, Number(document.getElementById('rule-cooldown')?.value) || 0),
     allowedUsers: document.getElementById('rule-allowed-users')?.value.trim() || '',
     enabled: document.getElementById('rule-enabled')?.checked ?? true,
     actionIds
@@ -4526,7 +4941,7 @@ document.getElementById('actions-import-file')?.addEventListener('change', async
     if (res.success && res.data) {
       actionsData = res.data;
       renderActionsAndMatrix();
-      renderConfigurator();
+      safeRenderConfigurator();
       renderWidgetsTab(false);
       toast('Bundle Actions & Event Matrix berhasil di-import!', 'success');
     } else {
@@ -4612,6 +5027,11 @@ document.getElementById('btn-open-media-from-tts')?.addEventListener('click', ()
 document.getElementById('media-upload-input')?.addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    toast('Ukuran file media maksimal 10 MB!', 'error');
+    e.target.value = '';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = async () => {
     const res = await api('POST', '/api/media/upload', { filename: file.name, dataBase64: reader.result });

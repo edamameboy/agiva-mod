@@ -61,9 +61,16 @@ function postJson(urlStr, payloadObj, tokenHeader, tokenValue) {
     headers[tokenHeader] = tokenValue || '';
   }
 
+  let isLoopback = false;
+  try {
+    const h = new URL(urlStr).hostname.toLowerCase();
+    isLoopback = h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
+  } catch (_) {}
+  const timeoutMs = isLoopback ? 1200 : 3000;
+
   if (typeof globalThis.fetch === 'function') {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     return globalThis.fetch(urlStr, {
       method: 'POST',
       headers,
@@ -88,7 +95,7 @@ function postJson(urlStr, payloadObj, tokenHeader, tokenValue) {
       port: u.port || (u.protocol === 'https:' ? 443 : 80),
       path: u.pathname + u.search,
       method: 'POST',
-      timeout: 3000,
+      timeout: timeoutMs,
       headers: {
         ...headers,
         'Content-Length': Buffer.byteLength(body)
@@ -109,20 +116,21 @@ function postJson(urlStr, payloadObj, tokenHeader, tokenValue) {
 }
 
 function buildCandidateUrls(primaryUrl) {
-  const list = [primaryUrl];
   try {
     const u = new URL(primaryUrl);
     const host = u.hostname.toLowerCase();
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
       const portPart = u.port ? `:${u.port}` : '';
       const pq = `${u.pathname}${u.search}`;
-      for (const h of ['localhost', '[::1]', '127.0.0.1']) {
+      const list = [];
+      for (const h of ['127.0.0.1', 'localhost', '[::1]']) {
         const cand = `${u.protocol}//${h}${portPart}${pq}`;
         if (!list.includes(cand)) list.push(cand);
       }
+      return list;
     }
   } catch (_) {}
-  return list;
+  return [primaryUrl];
 }
 
 class HttpBridgeDriver {
@@ -140,6 +148,7 @@ class HttpBridgeDriver {
     this.authSeq = 0;
 
     this.endpointReachable = null; // null | boolean for transition logging
+    this._syncInFlight = false;
   }
 
   configure(opts = {}) {
@@ -307,15 +316,21 @@ class HttpBridgeDriver {
   }
 
   async syncState() {
+    if (this._syncInFlight) return false;
     if (!this._isBridgeActiveForGame(this.activeGame)) return false;
     if (this._hasExternalClient(this.activeGame.id)) return false;
 
-    return this._postToBridge(this.activeGame, {
-      command: '__agiva_sync',
-      effect: this.getSyncEffectState(),
-      username: this.lastUsername,
-      ws_connected: true
-    }, false);
+    this._syncInFlight = true;
+    try {
+      return await this._postToBridge(this.activeGame, {
+        command: '__agiva_sync',
+        effect: this.getSyncEffectState(),
+        username: this.lastUsername,
+        ws_connected: true
+      }, false);
+    } finally {
+      this._syncInFlight = false;
+    }
   }
 
   async sendEffect({ effectId, label, user, coins, comment, likeCount, eventSource, gameConfig } = {}) {

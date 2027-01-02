@@ -106,9 +106,19 @@ class AudioTtsDriver {
     this.cacheBytes = 0;
     this.maxCacheEntries = 100;
     this.maxCacheBytes = 15 * 1024 * 1024;
+    this.inFlightSynth = new Map();
+    this._httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 30000 });
     this.ttsLogs = [];
     ensureBuiltInSounds();
     this.loadConfig();
+  }
+
+  destroy() {
+    this.inFlightSynth.clear();
+    if (this._httpsAgent) {
+      try { this._httpsAgent.destroy(); } catch {}
+      this._httpsAgent = null;
+    }
   }
 
   getAvailableVoices() {
@@ -376,7 +386,9 @@ class AudioTtsDriver {
     try {
       const dir = path.dirname(TTS_CONFIG_PATH);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(TTS_CONFIG_PATH, JSON.stringify(this.config, null, 2), 'utf8');
+      const tmp = `${TTS_CONFIG_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.config, null, 2), 'utf8');
+      fs.renameSync(tmp, TTS_CONFIG_PATH);
     } catch (e) {
       console.error('[AudioTTS] Failed to save config:', e.message);
     }
@@ -582,6 +594,7 @@ class AudioTtsDriver {
       status: 'dispatched'
     });
     this.broadcast(payload);
+    this.prefetchChunks(chunks, { engine, voice, lang: vp.lang, rate, pitch });
     return payload;
   }
 
@@ -747,10 +760,11 @@ class AudioTtsDriver {
     return new Promise((resolve, reject) => {
       const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(mappedLang)}&q=${encodeURIComponent(cleanText)}`;
       https.get(url, {
+        agent: this._httpsAgent || undefined,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36'
         },
-        timeout: 6000
+        timeout: 4500
       }, (upRes) => {
         if (upRes.statusCode !== 200) {
           upRes.resume();
@@ -767,14 +781,10 @@ class AudioTtsDriver {
     });
   }
 
-  /**
-   * Stream TTS audio using Edge Neural TTS (with LRU cache & Google TTS automatic fallback)
-   */
-  async streamTts(params = {}, res) {
+  async synthesizeBuffer(params = {}) {
     const clean = String(params.text || '').slice(0, 220).trim();
     if (!clean) {
-      res.status(400).end();
-      return;
+      throw new Error('TTS text required');
     }
     const rawLang = params.lang || this.config.tts.lang || 'id';
     const mapped = TTS_LANG_MAP[String(rawLang).toLowerCase()] || { google: rawLang || 'id', speech: 'id-ID' };
@@ -788,41 +798,104 @@ class AudioTtsDriver {
     const cacheKey = `${engine}|${voice}|${mapped.google}|${rate}|${pitch}|${clean}`;
     const cached = this._cacheGet(cacheKey);
     if (cached) {
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('X-TTS-Cache', 'HIT');
-      res.setHeader('X-TTS-Engine', cached.engine);
-      res.end(cached.buffer);
-      return;
+      return { buffer: cached.buffer, engine: cached.engine, cacheHit: true };
     }
 
-    if (engine !== 'google') {
+    const existing = this.inFlightSynth.get(cacheKey);
+    if (existing) {
+      const res = await existing;
+      return { ...res, cacheHit: false, deduped: true };
+    }
+
+    const synthPromise = (async () => {
+      if (engine === 'google') {
+        const googleBuf = await this._fetchGoogleTtsBuffer(clean.slice(0, 200), mapped.google);
+        this._cacheSet(cacheKey, googleBuf, 'google');
+        return { buffer: googleBuf, engine: 'google' };
+      }
+
+      if (engine === 'auto' && edgeTtsProvider.isCircuitOpen()) {
+        const googleBuf = await this._fetchGoogleTtsBuffer(clean.slice(0, 200), mapped.google);
+        this._cacheSet(cacheKey, googleBuf, 'google');
+        return { buffer: googleBuf, engine: 'google' };
+      }
+
+      // First unknown probe in 'auto' mode: hedge Edge + Google in parallel so Call #1 has zero 403 delay
+      if (engine === 'auto' && !edgeTtsProvider.hasSucceededOnce()) {
+        const edgeP = edgeTtsProvider.synthesize({ text: clean, voice, rate, pitch, timeoutMs: 2000, respectCircuit: true })
+          .then(buf => (buf && buf.length > 0 ? buf : Promise.reject(new Error('Empty Edge TTS'))))
+          .catch(() => null);
+        const googleP = this._fetchGoogleTtsBuffer(clean.slice(0, 200), mapped.google);
+        googleP.catch(() => {});
+
+        const edgeBuf = await edgeP;
+        if (edgeBuf) {
+          this._cacheSet(cacheKey, edgeBuf, 'edge');
+          return { buffer: edgeBuf, engine: 'edge' };
+        }
+        const googleBuf = await googleP;
+        this._cacheSet(cacheKey, googleBuf, 'google');
+        return { buffer: googleBuf, engine: 'google' };
+      }
+
       try {
-        const edgeBuf = await edgeTtsProvider.synthesize({ text: clean, voice, rate, pitch });
+        const edgeBuf = await edgeTtsProvider.synthesize({
+          text: clean,
+          voice,
+          rate,
+          pitch,
+          timeoutMs: 2500,
+          respectCircuit: engine === 'auto'
+        });
         if (edgeBuf && edgeBuf.length > 0) {
           this._cacheSet(cacheKey, edgeBuf, 'edge');
-          res.setHeader('Content-Type', 'audio/mpeg');
-          res.setHeader('Cache-Control', 'public, max-age=3600');
-          res.setHeader('X-TTS-Cache', 'MISS');
-          res.setHeader('X-TTS-Engine', 'edge');
-          res.end(edgeBuf);
-          return;
+          return { buffer: edgeBuf, engine: 'edge' };
         }
       } catch (err) {
         if (engine === 'edge') {
           console.warn('[AudioTTS] Edge TTS error, falling back to Google:', err.message);
         }
       }
-    }
 
-    try {
       const googleBuf = await this._fetchGoogleTtsBuffer(clean.slice(0, 200), mapped.google);
       this._cacheSet(cacheKey, googleBuf, 'google');
+      return { buffer: googleBuf, engine: 'google' };
+    })();
+
+    this.inFlightSynth.set(cacheKey, synthPromise);
+    try {
+      const result = await synthPromise;
+      return { ...result, cacheHit: false };
+    } finally {
+      this.inFlightSynth.delete(cacheKey);
+    }
+  }
+
+  prefetchChunks(chunks, { engine, voice, lang, rate, pitch } = {}) {
+    if (!Array.isArray(chunks) || chunks.length === 0) return;
+    for (const c of chunks.slice(0, 4)) {
+      if (!c) continue;
+      this.synthesizeBuffer({ text: c, engine, voice, lang, rate, pitch }).catch(() => {});
+    }
+  }
+
+  /**
+   * Stream TTS audio using Edge Neural TTS (with circuit breaker, hedged probe, dedup, LRU cache & Google TTS fallback)
+   */
+  async streamTts(params = {}, res) {
+    const clean = String(params.text || '').slice(0, 220).trim();
+    if (!clean) {
+      res.status(400).end();
+      return;
+    }
+    try {
+      const result = await this.synthesizeBuffer(params);
       res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', String(result.buffer.length));
       res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('X-TTS-Cache', 'MISS');
-      res.setHeader('X-TTS-Engine', 'google');
-      res.end(googleBuf);
+      res.setHeader('X-TTS-Cache', result.cacheHit ? 'HIT' : 'MISS');
+      res.setHeader('X-TTS-Engine', result.engine);
+      res.end(result.buffer);
     } catch {
       if (!res.headersSent) res.status(502).end();
     }
@@ -840,11 +913,14 @@ class AudioTtsDriver {
     const mappedLang = TTS_LANG_MAP[String(lang || 'id').toLowerCase()]?.google || lang || 'id';
     const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(mappedLang)}&q=${encodeURIComponent(clean)}`;
     https.get(url, {
+      agent: this._httpsAgent || undefined,
+      timeout: 5000,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36'
       }
     }, (upRes) => {
       if (upRes.statusCode !== 200) {
+        upRes.resume();
         res.status(upRes.statusCode || 502).end();
         return;
       }
@@ -853,6 +929,9 @@ class AudioTtsDriver {
       upRes.pipe(res);
     }).on('error', () => {
       if (!res.headersSent) res.status(502).end();
+    }).on('timeout', function () {
+      this.destroy();
+      if (!res.headersSent) res.status(504).end();
     });
   }
 }

@@ -47,8 +47,25 @@ class PointsManager {
     this._saveTimer = null;
     this._dirty = false;
     this._isWriting = false;
+    this._broadcastTimer = null;
+    this._broadcastThrottleMs = 250;
 
     this.load();
+  }
+
+  destroy() {
+    if (this._broadcastTimer) {
+      clearTimeout(this._broadcastTimer);
+      this._broadcastTimer = null;
+    }
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    if (this._dropTimer) {
+      clearTimeout(this._dropTimer);
+      this._dropTimer = null;
+    }
   }
 
   _normalizeKey(username) {
@@ -188,11 +205,27 @@ class PointsManager {
     }
   }
 
-  _broadcastState() {
-    this.broadcast({
-      type: 'points_update',
-      state: this.getState()
-    });
+  _broadcastState(opts = {}) {
+    const immediate = opts === true || Boolean(opts && opts.immediate);
+    if (immediate) {
+      if (this._broadcastTimer) {
+        clearTimeout(this._broadcastTimer);
+        this._broadcastTimer = null;
+      }
+      this.broadcast({
+        type: 'points_update',
+        state: this.getState()
+      });
+      return;
+    }
+    if (this._broadcastTimer) return;
+    this._broadcastTimer = setTimeout(() => {
+      this._broadcastTimer = null;
+      this.broadcast({
+        type: 'points_update',
+        state: this.getState()
+      });
+    }, this._broadcastThrottleMs);
   }
 
   getLeaderboard(limit = 25) {
@@ -244,7 +277,7 @@ class PointsManager {
     }
 
     this.scheduleSave();
-    this._broadcastState();
+    this._broadcastState({ immediate: true });
     return this.getState();
   }
 
@@ -313,7 +346,7 @@ class PointsManager {
     }
     this._recordTx(u.user, actualDelta, u.points, 'adjust', reason);
     this.scheduleSave();
-    this._broadcastState();
+    this._broadcastState({ immediate: true });
     return u;
   }
 

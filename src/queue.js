@@ -111,19 +111,33 @@ class EventQueue {
     }
     if (lane.generation !== gen) return;
 
-    const duration = item?.duration || 0;
-    lane.timer = setTimeout(() => {
-      if (lane.generation !== gen) return;
-      lane.timer = null;
+    lane.lastProcessedAt = Date.now();
+    if (lane.queue.length === 0) {
       lane.processing = false;
-      this._processNext(laneKey);
-    }, Math.max(this.minDelay, duration));
+      return;
+    }
+
+    if (this.minDelay > 0) {
+      lane.timer = setTimeout(() => {
+        if (lane.generation !== gen) return;
+        lane.timer = null;
+        lane.processing = false;
+        this._processNext(laneKey);
+      }, this.minDelay);
+    } else {
+      setImmediate(() => {
+        if (lane.generation !== gen) return;
+        lane.processing = false;
+        this._processNext(laneKey);
+      });
+    }
   }
 
   clear() {
     for (const lane of this.lanes.values()) {
       lane.generation += 1;
       lane.queue = [];
+      lane.lastProcessedAt = 0;
       if (lane.timer) {
         clearTimeout(lane.timer);
         lane.timer = null;

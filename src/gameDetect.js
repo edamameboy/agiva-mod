@@ -17,7 +17,29 @@ class GameDetect {
     this.activeGameId = 'CarJunkyard';
     this.activePresetId = 'default';
     this.gamePath = process.env.GAME_PATH || path.join(__dirname, '../..');
+    this._cacheTtlMs = 3000;
+    this._scanCache = null;
+    this._manifestCache = new Map();
+    this._presetsCache = new Map();
     this._ensureGamesDir();
+  }
+
+  invalidateCache(gameId = null) {
+    this._scanCache = null;
+    if (gameId) {
+      const safeId = String(gameId).replace(/[^a-zA-Z0-9_-]/g, '');
+      this._manifestCache.delete(safeId);
+      this._presetsCache.delete(safeId);
+    } else {
+      this._manifestCache.clear();
+      this._presetsCache.clear();
+    }
+  }
+
+  _writeJsonAtomic(filePath, obj) {
+    const tmp = `${filePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmp, filePath);
   }
 
   getGamesDir() {
@@ -28,8 +50,9 @@ class GameDetect {
     if (paths.setGamesDir) {
       paths.setGamesDir(newDir);
     }
+    this.invalidateCache();
     this._ensureGamesDir();
-    return this.scan();
+    return this.scan(true);
   }
 
   _ensureGamesDir() {
@@ -46,7 +69,12 @@ class GameDetect {
   /**
    * Scan games/<gameId>/manifest.json + BepInEx plugins folder for all available games
    */
-  scan() {
+  scan(force = false) {
+    const now = Date.now();
+    if (!force && this._scanCache && (now - this._scanCache.ts < this._cacheTtlMs)) {
+      return this._scanCache.list;
+    }
+
     this._ensureGamesDir();
     const gamesDir = this.getGamesDir();
     const gamesMap = new Map();
@@ -61,7 +89,8 @@ class GameDetect {
           try {
             const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
             const gameId = manifest.id || entry.name;
-            const presets = this.getPresets(gameId);
+            this._manifestCache.set(gameId, { manifest, ts: now });
+            const presets = this.getPresets(gameId, force);
             gamesMap.set(gameId, {
               id: gameId,
               name: manifest.name || gameId,
@@ -115,21 +144,32 @@ class GameDetect {
     });
 
     this.detectedGames = list;
+    this._scanCache = { list, ts: Date.now() };
     if (list.length > 0 && !gamesMap.has(this.activeGameId)) {
       this.activeGameId = list[0].id;
     }
     return list;
   }
 
-  getDetected() {
-    return this.scan();
+  getDetected(force = false) {
+    return this.scan(force);
   }
 
-  getGameManifest(gameId) {
-    const manifestPath = path.join(this.getGamesDir(), gameId, 'manifest.json');
+  getGameManifest(gameId, force = false) {
+    const safeId = String(gameId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const now = Date.now();
+    if (!force) {
+      const cached = this._manifestCache.get(safeId);
+      if (cached && (now - cached.ts < this._cacheTtlMs)) {
+        return cached.manifest;
+      }
+    }
+    const manifestPath = path.join(this.getGamesDir(), safeId, 'manifest.json');
     if (!fs.existsSync(manifestPath)) return null;
     try {
-      return JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      this._manifestCache.set(safeId, { manifest, ts: now });
+      return manifest;
     } catch {
       return null;
     }
@@ -142,14 +182,14 @@ class GameDetect {
     const presetsDir = path.join(dir, 'presets');
     fs.mkdirSync(presetsDir, { recursive: true });
 
-    const existing = this.getGameManifest(safeId) || {};
+    const existing = this.getGameManifest(safeId, true) || {};
     const merged = {
       ...existing,
       ...manifestData,
       id: safeId,
       effects: manifestData.effects || existing.effects || {}
     };
-    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(merged, null, 2), 'utf8');
+    this._writeJsonAtomic(path.join(dir, 'manifest.json'), merged);
 
     // Ensure at least default preset exists
     const defaultPresetPath = path.join(presetsDir, 'default.json');
@@ -174,10 +214,11 @@ class GameDetect {
         chatCommands: [],
         donationTiers: []
       };
-      fs.writeFileSync(defaultPresetPath, JSON.stringify(defaultPreset, null, 2), 'utf8');
+      this._writeJsonAtomic(defaultPresetPath, defaultPreset);
     }
 
-    this.scan();
+    this.invalidateCache(safeId);
+    this.scan(true);
     return merged;
   }
 
@@ -190,14 +231,25 @@ class GameDetect {
     if (fs.existsSync(dir)) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    this.scan();
+    this.invalidateCache(safeId);
+    this.scan(true);
     return true;
   }
 
-  getPresets(gameId) {
+  getPresets(gameId, force = false) {
     const safeId = String(gameId).replace(/[^a-zA-Z0-9_-]/g, '');
+    const now = Date.now();
+    if (!force) {
+      const cached = this._presetsCache.get(safeId);
+      if (cached && (now - cached.ts < this._cacheTtlMs)) {
+        return cached.presets;
+      }
+    }
     const presetsDir = path.join(this.getGamesDir(), safeId, 'presets');
-    if (!fs.existsSync(presetsDir)) return [];
+    if (!fs.existsSync(presetsDir)) {
+      this._presetsCache.set(safeId, { presets: [], ts: now });
+      return [];
+    }
 
     const presets = [];
     try {
@@ -212,11 +264,12 @@ class GameDetect {
     } catch {}
 
     presets.sort((a, b) => (a.id === 'default' ? -1 : b.id === 'default' ? 1 : a.name.localeCompare(b.name)));
+    this._presetsCache.set(safeId, { presets, ts: now });
     return presets;
   }
 
-  getPreset(gameId, presetId = 'default') {
-    const presets = this.getPresets(gameId);
+  getPreset(gameId, presetId = 'default', force = false) {
+    const presets = this.getPresets(gameId, force);
     return presets.find(p => p.id === presetId) || presets[0] || null;
   }
 
@@ -232,7 +285,8 @@ class GameDetect {
       gameId: safeGameId,
       name: presetData.name || safePresetId
     };
-    fs.writeFileSync(path.join(presetsDir, `${safePresetId}.json`), JSON.stringify(payload, null, 2), 'utf8');
+    this._writeJsonAtomic(path.join(presetsDir, `${safePresetId}.json`), payload);
+    this.invalidateCache(safeGameId);
     return payload;
   }
 
@@ -243,6 +297,7 @@ class GameDetect {
     const filePath = path.join(this.getGamesDir(), safeGameId, 'presets', `${safePresetId}.json`);
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
+      this.invalidateCache(safeGameId);
       return true;
     }
     return false;

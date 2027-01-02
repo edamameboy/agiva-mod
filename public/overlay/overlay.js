@@ -60,6 +60,7 @@ let galleryGiftsMap = new Map();
 let galleryEffectsMap = {};
 let galleryPageIdx = 0;
 let galleryPageTimer = null;
+let goalCountdownTimer = null;
 let galleryLastTriggered = new Map(); // giftId -> { user, repeatCount, expiresAt }
 let activePointsDrop = null;
 let masterPausedState = false;
@@ -80,7 +81,27 @@ let fxCanvasLoopRunning = false;
 // ─── Audio & Free Indonesian TTS Queue ────────────────────
 const ttsQueue = [];
 let isPlayingTts = false;
+let ttsPlaybackGen = 0;
+const ttsPreloadMap = new Map();
 const activeAudioElements = new Set();
+
+function preloadTtsUrl(rawUrl) {
+  if (!rawUrl) return;
+  const resolved = resolveOverlayUrl(rawUrl);
+  if (ttsPreloadMap.has(resolved)) return;
+  while (ttsPreloadMap.size >= 6) {
+    const oldestKey = ttsPreloadMap.keys().next().value;
+    if (!oldestKey) break;
+    ttsPreloadMap.delete(oldestKey);
+  }
+  try {
+    const a = new Audio();
+    a.preload = 'auto';
+    a.src = resolved;
+    a.load();
+    ttsPreloadMap.set(resolved, a);
+  } catch {}
+}
 
 function enqueueTts(msg) {
   if (muteAudioParam) return;
@@ -93,12 +114,17 @@ function enqueueTts(msg) {
     ttsQueue.shift();
   }
   ttsQueue.push(msg);
+  if (isPlayingTts) {
+    const firstUrl = (Array.isArray(msg.audioUrls) && msg.audioUrls[0]) || msg.audioUrl;
+    if (firstUrl) preloadTtsUrl(firstUrl);
+  }
   processTtsQueue();
 }
 
 function processTtsQueue() {
   if (isPlayingTts || ttsQueue.length === 0) return;
   const item = ttsQueue.shift();
+  const myGen = ttsPlaybackGen;
   isPlayingTts = true;
 
   const urls = Array.isArray(item.audioUrls) && item.audioUrls.length > 0
@@ -106,11 +132,15 @@ function processTtsQueue() {
     : (item.audioUrl ? [item.audioUrl] : []);
 
   const finish = () => {
+    if (myGen !== ttsPlaybackGen) return;
     isPlayingTts = false;
-    setTimeout(processTtsQueue, 150);
+    setTimeout(() => {
+      if (myGen === ttsPlaybackGen) processTtsQueue();
+    }, 30);
   };
 
   const fallbackSpeech = (textToSpeak) => {
+    if (myGen !== ttsPlaybackGen) return;
     if ('speechSynthesis' in window && textToSpeak) {
       try {
         const u = new SpeechSynthesisUtterance(textToSpeak);
@@ -134,34 +164,58 @@ function processTtsQueue() {
 
   let chunkIdx = 0;
   const playNextChunk = () => {
+    if (myGen !== ttsPlaybackGen) return;
     if (chunkIdx >= urls.length) {
       finish();
       return;
     }
+    if (chunkIdx + 1 < urls.length) {
+      preloadTtsUrl(urls[chunkIdx + 1]);
+    }
     const url = resolveOverlayUrl(urls[chunkIdx]);
-    const audio = new Audio(url);
+    let audio = ttsPreloadMap.get(url);
+    if (audio) {
+      ttsPreloadMap.delete(url);
+    } else {
+      audio = new Audio(url);
+      audio.preload = 'auto';
+    }
     audio.volume = Math.max(0, Math.min(1, Number(item.volume ?? 0.9)));
     audio.playbackRate = Math.max(0.5, Math.min(2.0, Number(item.rate ?? 1.0)));
     activeAudioElements.add(audio);
 
     let settled = false;
+    let startWatchdog = null;
+    let maxCapTimer = null;
+    const clearTimers = () => {
+      if (startWatchdog) { clearTimeout(startWatchdog); startWatchdog = null; }
+      if (maxCapTimer) { clearTimeout(maxCapTimer); maxCapTimer = null; }
+    };
     const onChunkDone = () => {
-      if (settled) return;
+      if (settled || myGen !== ttsPlaybackGen) return;
       settled = true;
+      clearTimers();
       activeAudioElements.delete(audio);
       chunkIdx++;
       playNextChunk();
     };
     const onChunkError = () => {
-      if (settled) return;
+      if (settled || myGen !== ttsPlaybackGen) return;
       settled = true;
+      clearTimers();
       activeAudioElements.delete(audio);
+      try { audio.pause(); } catch {}
       const remainingText = Array.isArray(item.chunks) && item.chunks.length > chunkIdx
         ? item.chunks.slice(chunkIdx).join(' ')
         : item.text;
       fallbackSpeech(remainingText);
     };
 
+    startWatchdog = setTimeout(onChunkError, 15000);
+    maxCapTimer = setTimeout(onChunkDone, 45000);
+    audio.onplaying = () => {
+      if (startWatchdog) { clearTimeout(startWatchdog); startWatchdog = null; }
+    };
     audio.onended = onChunkDone;
     audio.onerror = onChunkError;
     audio.play().catch(onChunkError);
@@ -194,7 +248,9 @@ function playSoundPayload(msg) {
 }
 
 function stopAllAudio() {
+  ttsPlaybackGen++;
   ttsQueue.length = 0;
+  ttsPreloadMap.clear();
   isPlayingTts = false;
   for (const a of activeAudioElements) {
     try { a.pause(); } catch {}
@@ -1691,8 +1747,8 @@ async function loadInitialWidgets() {
 
     renderActiveWidget();
 
-    if (activeWidget === 'goal') {
-      setInterval(() => {
+    if (activeWidget === 'goal' && !goalCountdownTimer) {
+      goalCountdownTimer = setInterval(() => {
         const g = widgetsState?.goals?.[goalTypeParam] || widgetsState?.goals?.likes;
         const cdEl = document.getElementById('w-goal-countdown');
         if (cdEl && g?.deadlineAt > 0) {
